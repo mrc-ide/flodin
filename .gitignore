@@ -1,0 +1,7 @@
+.Rproj.user
+.Rhistory
+.RData
+.DS_Store
+docs
+*.Rcheck
+flodin_*.tar.gz

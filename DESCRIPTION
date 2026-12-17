@@ -1,0 +1,36 @@
+Package: flodin
+Title: Flow Diagrams from 'odin' Models
+Version: 0.0.1
+Authors@R:
+    c(person(given = "Lilith",
+             family = "Whittles",
+             role = c("aut", "cre"),
+             email = "l.whittles@imperial.ac.uk"),
+      person("Imperial College of Science, Technology and Medicine",
+             role = "cph"))
+Description: Generates 'flodia' flow diagram code from 'odin' compartmental
+    models, by reading the flows between compartments from the model
+    equations and laying them out on a grid, as a starting point for a
+    publication-ready diagram.
+License: MIT + file LICENSE
+URL: https://github.com/mrc-ide/flodin
+BugReports: https://github.com/mrc-ide/flodin/issues
+Encoding: UTF-8
+Language: en-GB
+Imports:
+    cli,
+    odin2,
+    rlang,
+    stats,
+    utils
+Suggests:
+    flodia,
+    testthat (>= 3.0.0)
+Remotes:
+    mrc-ide/odin2,
+    mrc-ide/flodia,
+    mrc-ide/dust2,
+    mrc-ide/monty
+Config/testthat/edition: 3
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.2
