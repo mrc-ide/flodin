@@ -25,7 +25,10 @@ Imports:
     utils
 Suggests:
     flodia,
+    knitr,
+    rmarkdown,
     testthat (>= 3.0.0)
+VignetteBuilder: knitr
 Remotes:
     mrc-ide/odin2,
     mrc-ide/flodia,

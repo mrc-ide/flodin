@@ -607,3 +607,14 @@ test_that("the box leaves room for the label of a loop", {
   code <- eval(bquote(flodin(.(seadrs_ode))))
   expect_match(code, "loop1$y1 + 2 * lgap", fixed = TRUE)
 })
+
+
+test_that("fitting the gap leaves graphics devices as they were", {
+  grDevices::pdf(NULL)
+  dev <- grDevices::dev.cur()
+  on.exit(grDevices::dev.off(dev))
+  before <- grDevices::dev.list()
+  eval(bquote(flodin(.(seadrs_ode))))
+  expect_equal(grDevices::dev.list(), before)
+  expect_equal(grDevices::dev.cur(), dev)
+})

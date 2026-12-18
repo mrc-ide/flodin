@@ -5,3 +5,6 @@
 docs
 *.Rcheck
 flodin_*.tar.gz
+inst/doc
+/doc/
+/Meta/

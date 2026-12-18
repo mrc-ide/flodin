@@ -404,16 +404,18 @@ fit_xgap <- function(variables, flows, labels, width_at, min = 0.35,
   if (length(rates) == 0 || !requireNamespace("flodia", quietly = TRUE)) {
     return(min)
   }
+  ## measure on a device of our own, and leave the user's current
+  ## device as it was (drawing the diagram to measure it switches
+  ## devices too)
   old <- grDevices::dev.cur()
+  on.exit(if (old > 1) grDevices::dev.set(old))
   grDevices::pdf(NULL)
-  on.exit({
-    grDevices::dev.off()
-    if (old > 1) grDevices::dev.set(old)
-  })
+  dev <- grDevices::dev.cur()
   label <- max(vapply(rates, function(x) {
     lab <- if (labels == "expression") as.expression(str2lang(x)) else x
     graphics::strwidth(lab, units = "inches", cex = 0.8)
   }, 0)) / 6
+  grDevices::dev.off(dev)
   ## diagram width = a + b * xgap; need xgap >= label * width + room
   w0 <- width_at(min)
   w1 <- width_at(2 * min)

@@ -1,0 +1,393 @@
+---
+title: "Flow diagrams from odin models"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Flow diagrams from odin models}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+has_flodia <- requireNamespace("flodia", quietly = TRUE)
+knitr::opts_chunk$set(eval = has_flodia)
+
+## Draw generated code as flodia::flodia_png() does, at its default
+## size, and embed the image in the page. (flodia_png() itself can draw
+## to the wrong device when, as here, another device is open.)
+draw <- function(code, width = 1200, res = 200) {
+  f <- flodin_function(code)
+  z <- flodia::flodia_null(f)
+  old <- grDevices::dev.cur()
+  file <- tempfile(fileext = ".png")
+  on.exit({
+    unlink(file)
+    if (old > 1) grDevices::dev.set(old)
+  })
+  height <- round(width * (z$y1 - z$y0) / (z$x1 - z$x0))
+  grDevices::png(file, width, height, res = res)
+  dev <- grDevices::dev.cur()
+  graphics::par(mar = rep(0, 4), oma = rep(0, 4))
+  plot(0, 0, type = "n", xlim = c(z$x0, z$x1), ylim = c(z$y0, z$y1),
+       axes = FALSE, xlab = "", ylab = "")
+  f()
+  grDevices::dev.off(dev)
+  knitr::asis_output(sprintf('<img src="%s" style="width: 100%%" />',
+                             knitr::image_uri(file)))
+}
+```
+
+flodin turns an [odin](https://mrc-ide.github.io/odin2/) compartmental
+model into the code for a [flodia](https://github.com/mrc-ide/flodia)
+flow diagram. It reads the flows between compartments from the model's
+equations, lays them out and writes out the flodia code, which you can
+draw straight away or paste into a script and adjust.
+
+```{r}
+library(flodin)
+```
+
+## From model to diagram
+
+Pass `flodin()` an odin model, written just as you would for
+`odin2::odin()`:
+
+```{r}
+code <- flodin({
+  deriv(S) <- -beta * S * I / N
+  deriv(I) <- beta * S * I / N - gamma * I
+  deriv(R) <- gamma * I
+  initial(S) <- N - 1
+  initial(I) <- 1
+  initial(R) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  gamma <- parameter(0.1)
+}, name = "sir")
+```
+
+The result is the R source for a flodia function:
+
+```{r}
+code
+```
+
+This is meant as a starting point: every position is written in terms
+of the node radius `r` and the gaps `xgap` and `ygap` set at the top of
+the function, so you can move things around and restyle the diagram
+from there. To draw it as it is, turn the code into a function with
+`flodin_function()` and pass that to flodia:
+
+```{r, eval = FALSE}
+f <- flodin_function(code)
+flodia::flodia(f)
+flodia::flodia_png(f, "sir.png")
+```
+
+```{r, echo = FALSE}
+draw(code)
+```
+
+Throughout this vignette, diagrams are drawn the same way.
+
+## Flows and their labels
+
+flodin finds flows by matching terms that leave one compartment with
+terms that arrive in another. Each flow is labelled with its
+*per-capita* rate, so the compartment it leaves is dropped from the
+label: `beta * S * I / N` leaving `S` is labelled `beta * I / N`, and
+`gamma * I` is labelled `gamma`. Labels are written as plotmath
+expressions, so Greek letters are drawn as symbols (use
+`labels = "string"` for plain text).
+
+`flodin_flows()` shows the flows that were found:
+
+```{r}
+flodin_flows({
+  deriv(S) <- -beta * S * I / N
+  deriv(I) <- beta * S * I / N - gamma * I
+  deriv(R) <- gamma * I
+  initial(S) <- N - 1
+  initial(I) <- 1
+  initial(R) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  gamma <- parameter(0.1)
+})
+```
+
+Splits, where a flow out of one compartment divides between two others
+(here a proportion `p` of those leaving `E` become symptomatic, `D`),
+are drawn as a fork labelled with the rate and the fraction going each
+way. Flows back up the chain, such as waning immunity, loop over the
+top:
+
+```{r}
+seadrs <- quote({
+  deriv(S) <- mu * N - beta * S * (D + A) / N + omega * R - mu * S
+  deriv(E) <- beta * S * (D + A) / N - sigma * E - mu * E
+  deriv(D) <- p * sigma * E - gD * D - mu * D
+  deriv(A) <- (1 - p) * sigma * E - gA * A - mu * A
+  deriv(R) <- gD * D + gA * A - omega * R - mu * R
+  initial(S) <- N - 1
+  initial(E) <- 0
+  initial(D) <- 1
+  initial(A) <- 0
+  initial(R) <- 0
+  N <- parameter()
+  beta <- parameter()
+  sigma <- parameter()
+  p <- parameter()
+  gD <- parameter()
+  gA <- parameter()
+  omega <- parameter()
+  mu <- parameter()
+})
+draw(flodin(!!seadrs))
+```
+
+This diagram also shows several defaults, described below: births and
+deaths, infectious compartments, and spacing that adapts to the labels.
+
+## Births and deaths
+
+An outflow that leaves every compartment at the same rate (here deaths
+at rate `mu`) is drawn once, as a single arrow out of the right of a box
+around the model, and births come in from the left. To draw them on
+each compartment instead, use `group_outflows = FALSE`:
+
+```{r}
+draw(flodin(!!seadrs, group_outflows = FALSE))
+```
+
+## Infectious compartments
+
+Compartments that appear in the rate of a flow between other
+compartments (`D` and `A` in `beta * S * (D + A) / N`) are coloured
+differently. These are usually the infectious compartments;
+`flodin_infectious()` lists them:
+
+```{r}
+flodin_infectious(!!seadrs)
+```
+
+A population total such as `N` that is only divided by is not counted.
+The colours are set at the top of the generated code, as `col`, and
+`colour_infectious = FALSE` turns this off.
+
+## Discrete-time models
+
+odin's discrete-time models usually move individuals with draws such
+as `Binomial(S, 1 - exp(-lambda * dt))`. flodin labels these flows with
+the rate, `lambda`, rather than the probability, so a discrete-time
+model is drawn just as its continuous-time version would be. It
+follows the probability through named intermediate quantities, and
+through chained draws that split one outflow between destinations.
+A note below the diagram explains how rates relate to the time step
+(`time_note = FALSE` leaves it out):
+
+```{r}
+code <- flodin({
+  update(S) <- S - n_SI - n_SV + n_RS + n_VS
+  update(I) <- I + n_SI - n_IR
+  update(R) <- R + n_IR - n_RS
+  update(V) <- V + n_SV - n_VS
+  initial(S) <- 990
+  initial(I) <- 10
+  initial(R) <- 0
+  initial(V) <- 0
+  lambda <- beta * I / 1000
+  n_S <- Binomial(S, 1 - exp(-(lambda + nu) * dt))
+  n_SI <- Binomial(n_S, lambda / (lambda + nu))
+  n_SV <- n_S - n_SI
+  n_IR <- Binomial(I, 1 - exp(-gamma * dt))
+  n_RS <- Binomial(R, 1 - exp(-omega * dt))
+  n_VS <- Binomial(V, 1 - exp(-delta * dt))
+  beta <- parameter(0.4)
+  gamma <- parameter(0.1)
+  nu <- parameter(0.01)
+  omega <- parameter(0.005)
+  delta <- parameter(0.002)
+})
+draw(code)
+```
+
+## Rates that change over time
+
+A quantity that depends on `time`, or on a value interpolated over
+time with `interpolate()`, is labelled as a function of time. This
+follows the model's equations, so here the force of infection `lambda`
+is labelled `lambda(t)` because it is built from a seasonal `beta`:
+
+```{r}
+draw(flodin({
+  deriv(S) <- mu * N - lambda * S - mu * S
+  deriv(E) <- lambda * S - sigma * E - mu * E
+  deriv(I) <- sigma * E - gamma * I - mu * I
+  deriv(R) <- gamma * I - mu * R
+  initial(S) <- N - 1
+  initial(E) <- 0
+  initial(I) <- 1
+  initial(R) <- 0
+  beta <- beta0 * (1 + 0.3 * cos(2 * 3.14159 * time / 365))
+  lambda <- beta * I / N
+  N <- parameter(1000)
+  beta0 <- parameter(0.4)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+  mu <- parameter(0.01)
+}))
+```
+
+## Stratified models
+
+When every compartment is an array with the same dimensions, one
+stratum is drawn, with each compartment subscripted (`S[i]`), in a box
+labelled with the index range taken from the model's `dim()`
+statements:
+
+```{r}
+draw(flodin({
+  deriv(S[]) <- -lambda[i] * S[i]
+  deriv(E[]) <- lambda[i] * S[i] - sigma * E[i]
+  deriv(I[]) <- sigma * E[i] - gamma * I[i]
+  deriv(R[]) <- gamma * I[i]
+  initial(S[]) <- S0[i]
+  initial(E[]) <- 0
+  initial(I[]) <- I0[i]
+  initial(R[]) <- 0
+  s_ij[, ] <- m[i, j] * I[j]
+  lambda[] <- beta * sum(s_ij[i, ])
+  S0 <- parameter()
+  I0 <- parameter()
+  m <- parameter()
+  beta <- parameter()
+  sigma <- parameter()
+  gamma <- parameter()
+  n_age <- parameter()
+  dim(S, E, I, R, S0, I0, lambda) <- n_age
+  dim(m, s_ij) <- c(n_age, n_age)
+}))
+```
+
+### Flows between strata
+
+Strata may be linked by flows between them, for example ageing, where
+`alpha * S[i - 1]` arrives in stratum `i` from the one before. When
+every compartment moves between strata at the same rate, this is a
+property of the strata themselves, and they are drawn as a stack, with
+one arrow from each layer into the next:
+
+```{r}
+ageing <- quote({
+  deriv(S[1]) <- -lambda * S[1] - alpha * S[1] - mu * S[1]
+  deriv(S[2:n_age]) <- -lambda * S[i] + alpha * S[i - 1] -
+    alpha * S[i] - mu * S[i]
+  deriv(E[1]) <- lambda * S[1] - sigma * E[1] - alpha * E[1] - mu * E[1]
+  deriv(E[2:n_age]) <- lambda * S[i] - sigma * E[i] + alpha * E[i - 1] -
+    alpha * E[i] - mu * E[i]
+  deriv(I[1]) <- sigma * E[1] - gamma * I[1] - alpha * I[1] - mu * I[1]
+  deriv(I[2:n_age]) <- sigma * E[i] - gamma * I[i] + alpha * I[i - 1] -
+    alpha * I[i] - mu * I[i]
+  deriv(R[1]) <- gamma * I[1] - alpha * R[1] - mu * R[1]
+  deriv(R[2:n_age]) <- gamma * I[i] + alpha * R[i - 1] - alpha * R[i] -
+    mu * R[i]
+  initial(S[]) <- 100
+  initial(E[]) <- 0
+  initial(I[]) <- 1
+  initial(R[]) <- 0
+  lambda <- beta * sum(I) / N
+  N <- parameter()
+  beta <- parameter()
+  sigma <- parameter()
+  gamma <- parameter()
+  alpha <- parameter()
+  mu <- parameter()
+  n_age <- parameter()
+  dim(S, E, I, R) <- n_age
+})
+draw(flodin(!!ageing))
+```
+
+When only some compartments move between strata, for example
+vaccination of susceptibles, the strata are drawn as separate boxes,
+one below another, so that each compartment's own flow between strata
+runs down the page, across the flows within each stratum. With a
+dimension that is not a small fixed number, the first two and last two
+strata are drawn, with a gap standing for the rest:
+
+```{r}
+draw(flodin({
+  update(S[1]) <- S[1] - n_SI[1] - n_SV[1]
+  update(S[2:n]) <- S[i] - n_SI[i] - n_SV[i] + n_SV[i - 1]
+  update(I[]) <- I[i] + n_SI[i] - n_IR[i]
+  update(R[]) <- R[i] + n_IR[i]
+  initial(S[]) <- 100
+  initial(I[]) <- 1
+  initial(R[]) <- 0
+  lambda <- beta * sum(I) / 1000
+  n_S[] <- Binomial(S[i], 1 - exp(-(lambda + nu) * dt))
+  n_SI[] <- Binomial(n_S[i], lambda / (lambda + nu))
+  n_SV[] <- n_S[i] - n_SI[i]
+  n_IR[] <- Binomial(I[i], 1 - exp(-gamma * dt))
+  beta <- parameter()
+  gamma <- parameter()
+  nu <- parameter()
+  n <- parameter()
+  dim(S, I, R, n_S, n_SI, n_SV, n_IR) <- n
+}, time_note = FALSE))
+```
+
+With a few strata of fixed number, every stratum is drawn. Choose the
+layout yourself with `strata_layout`: `"stack"` or `"side"` (separate
+boxes):
+
+```{r}
+draw(flodin({
+  deriv(S[1]) <- -lambda * S[i] - nu * S[i]
+  deriv(S[2:3]) <- -lambda * S[i] + nu * S[i - 1] - nu * S[i]
+  deriv(I[]) <- lambda * S[i] - gamma * I[i]
+  deriv(R[]) <- gamma * I[i]
+  initial(S[]) <- 1
+  initial(I[]) <- 0
+  initial(R[]) <- 0
+  lambda <- beta * sum(I)
+  beta <- parameter()
+  gamma <- parameter()
+  nu <- parameter()
+  dim(S, I, R) <- 3
+}, strata_layout = "side"))
+```
+
+Flows run down the page when stratum `i` takes from stratum `i - 1`, and
+up it when it takes from `i + 1`.
+
+## Adjusting the result
+
+The generated code sets the spacing it uses at the top of the function:
+
+* `r`: the node radius;
+* `xgap`, `ygap`: the horizontal and vertical gaps between compartments;
+* `lgap`: the gap between a flow and its label;
+* `pad`, `lab_h`: the margin inside a box and the room for a box's label.
+
+`r`, `xgap` and `ygap` can also be passed to `flodin()`. By default
+`xgap` is chosen to fit the widest label between compartments, which is
+why the SEADRS diagram above is spaced more widely than the SIR one.
+Everything else is plain flodia code: change the colours, move a label
+with its `label_x`/`label_y` or `pos` arguments, or rename the function
+with `name`, and print the code to paste into a script:
+
+```{r}
+flodin({
+  deriv(S) <- -beta * S * I
+  deriv(I) <- beta * S * I - gamma * I
+  deriv(R) <- gamma * I
+  initial(S) <- 0.99
+  initial(I) <- 0.01
+  initial(R) <- 0
+  beta <- parameter(0.2)
+  gamma <- parameter(0.1)
+}, name = "sir_diagram", labels = "string", colour_infectious = FALSE,
+xgap = 0.5)
+```
