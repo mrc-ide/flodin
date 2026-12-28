@@ -167,7 +167,7 @@ test_that("an output of a flow out of every compartment hangs from its arrow", {
 
 test_that("code with outputs draws with flodia", {
   skip_if_not_installed("flodia")
-  models <- list(sir_outputs, seadrs_counters, quote({
+  models <- list(sir_outputs, seadrs_counters, outputs_spread, quote({
     deriv(S) <- mu * N - beta * S * I / N - mu * S
     deriv(I) <- beta * S * I / N - gamma * I - delta * I
     deriv(R) <- gamma * I - mu * R
@@ -190,4 +190,97 @@ test_that("code with outputs draws with flodia", {
       expect_true(all(is.finite(unlist(z[c("x0", "x1", "y0", "y1")]))))
     }
   }
+})
+
+
+test_that("outputs of two flows, two compartments and an import each get lines", {
+  expect_equal(
+    flodin_outputs(outputs_spread)[c("name", "kind", "from", "to", "compartment")],
+    data.frame(name = c("moves", "moves", "unwell", "unwell", "imports"),
+               kind = c("flow", "flow", "compartment", "compartment", "flow"),
+               from = c("E", "I", NA, NA, NA), to = c("I", "R", NA, NA, "I"),
+               compartment = c(NA, NA, "I", "V", NA)))
+  code <- eval(bquote(flodin(.(outputs_spread), outputs = TRUE)))
+  ## one line per flow, and per compartment, named for it
+  expect_match(code, "output_moves_E_I <- flowy(", fixed = TRUE)
+  expect_match(code, "output_moves_I_R <- flowy(", fixed = TRUE)
+  expect_match(code, "output_unwell_I <- flowy(from = I, length = -ygap / 2",
+               fixed = TRUE)
+  expect_match(code, "output_unwell_V <- flowy(from = V, length = -ygap / 2",
+               fixed = TRUE)
+  ## the import comes in from the left, and so does its output
+  expect_match(code, "output_imports <- flowx(from = at(in_I$x, in_I$y), length = -xgap / 3",
+               fixed = TRUE)
+  expect_match(code, "x0 = min(S$x0, E$x0, I$x0, R$x0, V$x0, output_imports$x0 - lgap)",
+               fixed = TRUE)
+
+  code <- eval(bquote(flodin(.(outputs_spread), outputs = TRUE,
+                             orientation = "vertical")))
+  expect_match(code, "output_unwell_I <- flowx(from = I, length = -xgap / 2",
+               fixed = TRUE)
+  expect_match(code, "output_imports <- flowy(from = at(in_I$x, in_I$y), length = ygap / 2",
+               fixed = TRUE)
+  expect_match(code, "output_imports$y1 + lgap + lab_h", fixed = TRUE)
+})
+
+
+test_that("an output of a compartment above the main row hangs up from it", {
+  code <- flodin({
+    deriv(S) <- -beta * S * I / N - nu * S
+    deriv(I) <- beta * S * I / N
+    deriv(V) <- nu * S
+    output(shielded) <- I + V
+    initial(S) <- 999
+    initial(I) <- 1
+    initial(V) <- 0
+    N <- parameter(1000)
+    beta <- parameter(0.2)
+    nu <- parameter(0.01)
+  }, outputs = TRUE)
+  expect_match(code, "  forkx(S, to0 = V, to1 = I", fixed = TRUE)
+  expect_match(code, "output_shielded_I <- flowy(from = I, length = ygap / 2",
+               fixed = TRUE)
+  expect_match(code, "output_shielded_V <- flowy(from = V, length = -ygap / 2",
+               fixed = TRUE)
+  skip_if_not_installed("flodia")
+  expect_no_error(flodia::flodia_null(flodin_function(code)))
+})
+
+
+test_that("an output of a flow with nowhere to hang a line is reported", {
+  m <- quote({
+    update(S[1]) <- S[1] - n_SI[1] - n_ageS[1]
+    update(S[2:n_age]) <- S[i] - n_SI[i] - n_ageS[i] + n_ageS[i - 1]
+    update(I[]) <- I[i] + n_SI[i]
+    update(aged[]) <- aged[i] + n_ageS[i]
+    initial(S[]) <- 100
+    initial(I[]) <- 1
+    initial(aged[]) <- 0
+    n_SI[] <- Binomial(S[i], 1 - exp(-beta * dt))
+    n_ageS[] <- Binomial(S[i] - n_SI[i], 1 - exp(-alpha * dt))
+    beta <- parameter()
+    alpha <- parameter()
+    n_age <- parameter()
+    dim(S, I, aged, n_SI, n_ageS) <- n_age
+  })
+  out <- flodin_outputs(m)
+  expect_equal(out[c("name", "kind", "from", "to")],
+               data.frame(name = "aged", kind = "flow", from = "S", to = "S"))
+  ## ageing between strata has no arrow of its own to hang from
+  expect_message(code <- eval(bquote(flodin(.(m), outputs = TRUE))),
+                 'Not drawing output "aged"')
+  expect_no_match(code, "output_aged", fixed = TRUE)
+})
+
+
+test_that("a counter that adds no flow measures something else", {
+  out <- flodin_outputs(c(
+    "update(S) <- S - n_SI", "update(I) <- I + n_SI",
+    "update(noise) <- noise + n_noise",
+    "initial(S) <- 100", "initial(I) <- 1",
+    "initial(noise, zero_every = 1) <- 0",
+    "n_SI <- Binomial(S, 1 - exp(-beta * dt))", "n_noise <- Poisson(1)",
+    "beta <- parameter()"), input_type = "text")
+  expect_equal(out$name, "noise")
+  expect_equal(out$kind, "other")
 })

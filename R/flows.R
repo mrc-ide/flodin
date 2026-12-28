@@ -84,7 +84,9 @@ model_flows <- function(dat) {
   for (j in which(!used_in)) {
     flows[[length(flows) + 1]] <- flow_row(NA, inn$var[[j]], inn$term[[j]])
   }
-  flows <- do.call(rbind, flows)
+  ## starting from no rows, for a model with no flows at all
+  flows <- do.call(rbind, c(list(flow_row(character(), character(),
+                                          character())), flows))
   ## the term as written where the flow arrives, which a split
   ## replaces with the outflow it is part of
   flows$written <- flows$term
@@ -96,10 +98,10 @@ model_flows <- function(dat) {
   ## lambda[i] rather than lambda
   arrays <- odin_array_dims(dat)
   v <- ifelse(is.na(flows$from), flows$to, flows$from)
-  flows$rate <- mapply(index_label, flows$rate, v, MoreArgs = list(arrays),
-                       USE.NAMES = FALSE)
-  flows$frac <- mapply(index_label, flows$frac, v, MoreArgs = list(arrays),
-                       USE.NAMES = FALSE)
+  flows$rate <- as.character(mapply(index_label, flows$rate, v,
+                                    MoreArgs = list(arrays)))
+  flows$frac <- as.character(mapply(index_label, flows$frac, v,
+                                    MoreArgs = list(arrays)))
   rownames(flows) <- NULL
   structure(flows[c("from", "to", "term", "rate", "frac")],
             written = flows$written)
@@ -219,7 +221,7 @@ index_label <- function(label, v, arrays) {
 
 flow_row <- function(from, to, term) {
   data.frame(from = as.character(from), to = as.character(to), term = term,
-             frac = NA_character_)
+             frac = rep(NA_character_, length(term)))
 }
 
 

@@ -10,6 +10,8 @@
   fractions; arrays summed over are left alone.
 * A reduction written in a compartment's equation, e.g. `sum(I)`, is labelled
   as written rather than as odin2's internal `OdinReduce(...)` call.
+* A model with no flows between its compartments draws them unconnected,
+  rather than failing.
 
 # flodin 0.0.4
 

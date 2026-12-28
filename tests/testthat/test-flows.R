@@ -412,3 +412,31 @@ test_that("arrays summed over or of other dimensions are not indexed", {
   expect_equal(f$term[f$to %in% "I"], "beta * S * sum(I)/N")
   expect_equal(f$rate[f$to %in% "R"], "q")
 })
+
+
+test_that("a model with no flows has none, and still draws", {
+  m <- c("update(X) <- X", "update(Y) <- Y", "initial(X) <- 1",
+         "initial(Y) <- 1")
+  f <- flodin_flows(m, input_type = "text")
+  expect_equal(nrow(f), 0)
+  expect_equal(names(f), c("from", "to", "term", "rate", "frac"))
+  code <- flodin(m, input_type = "text")
+  expect_no_match(code, "rates <- list(", fixed = TRUE)
+  expect_match(code, "X <- node(", fixed = TRUE)
+  skip_if_not_installed("flodia")
+  expect_no_error(flodia::flodia_null(flodin_function(code)))
+})
+
+
+test_that("counters always leave some compartments to draw", {
+  dat <- odin_parse_model(rlang::quo(!!c(
+    "update(a) <- a + n", "update(b) <- b + n",
+    "initial(a, zero_every = 1) <- 0", "initial(b, zero_every = 1) <- 0",
+    "n <- Poisson(1)")), "text", NULL)
+  expect_equal(dat$variables, c("a", "b"))
+  expect_equal(dat$counters, list())
+  dat <- odin_parse_model(rlang::quo(!!c(
+    "update(a) <- a + n", "initial(a, zero_every = 1) <- 0",
+    "n <- Poisson(1)")), "text", NULL)
+  expect_equal(dat$variables, "a")
+})

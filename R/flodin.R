@@ -536,9 +536,7 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
                         o$dir("down"), sprintf("labels$%s", n))
       out <- c(out, "", "  # an output of the flow out of every compartment",
                paste0("  ", oc$code),
-               sprintf("  extent$%s <- %s(extent$%s, %s)", oc$side,
-                       if (oc$side %in% c("x0", "y0")) "min" else "max",
-                       oc$side, oc$extent))
+               paste0("  ", extent_update(oc)))
     }
   }
   out <- c(out, note_code, "", "  extent", "}")
@@ -548,6 +546,15 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
 
 ## A dashed line, from a point (x, y) on a flow, to an output's label,
 ## and where it reaches to, for the diagram's extent
+## The line widening the diagram's extent to take in output `o`
+extent_update <- function(o) {
+  sprintf("extent$%s <- %s(extent$%s, %s)", o$side, o$fn, o$side, o$extent)
+}
+
+
+## The code for an output's dashed line at (x, y) and its label, with
+## how far it reaches: `extent` on `side` of the diagram, which is
+## widened with `fn` (min or max) to take it in
 output_code <- function(id, x, y, dir, label) {
   at <- sprintf("at(%s, %s)", x, y)
   switch(
@@ -556,22 +563,22 @@ output_code <- function(id, x, y, dir, label) {
       code = c(
         sprintf("%s <- flowy(from = %s, length = -ygap / 2, arr_lty = 2, arr_width = 0)", id, at),
         sprintf("text(%s$x, %s$y0 - lgap, %s, adj = c(0.5, 1), cex = 0.8)", id, id, label)),
-      extent = sprintf("%s$y0 - lgap - lab_h", id), side = "y0"),
+      extent = sprintf("%s$y0 - lgap - lab_h", id), side = "y0", fn = "min"),
     up = list(
       code = c(
         sprintf("%s <- flowy(from = %s, length = ygap / 2, arr_lty = 2, arr_width = 0)", id, at),
         sprintf("text(%s$x, %s$y1 + lgap, %s, adj = c(0.5, 0), cex = 0.8)", id, id, label)),
-      extent = sprintf("%s$y1 + lgap + lab_h", id), side = "y1"),
+      extent = sprintf("%s$y1 + lgap + lab_h", id), side = "y1", fn = "max"),
     left = list(
       code = c(
         sprintf("%s <- flowx(from = %s, length = -xgap / 3, arr_lty = 2, arr_width = 0)", id, at),
         sprintf("text(%s$x0 - lgap, %s$y, %s, adj = c(1, 0.5), cex = 0.8)", id, id, label)),
-      extent = sprintf("%s$x0 - lgap", id), side = "x0"),
+      extent = sprintf("%s$x0 - lgap", id), side = "x0", fn = "min"),
     right = list(
       code = c(
         sprintf("%s <- flowx(from = %s, length = xgap / 3, arr_lty = 2, arr_width = 0)", id, at),
         sprintf("text(%s$x1 + lgap, %s$y, %s, adj = c(0, 0.5), cex = 0.8)", id, id, label)),
-      extent = sprintf("%s$x1 + lgap", id), side = "x1"))
+      extent = sprintf("%s$x1 + lgap", id), side = "x1", fn = "max"))
 }
 
 
@@ -1235,9 +1242,7 @@ flodia_body <- function(variables, flows, dims, infectious, label,
   output_lines <- character()
   add_output <- function(o, where = "body") {
     if (where == "outside") {
-      outside_outputs <<- c(outside_outputs, o$code, sprintf(
-        "extent$%s <- %s(extent$%s, %s)", o$side,
-        if (o$side %in% c("x0", "y0")) "min" else "max", o$side, o$extent))
+      outside_outputs <<- c(outside_outputs, o$code, extent_update(o))
       return()
     }
     output_lines <<- c(output_lines, o$code)

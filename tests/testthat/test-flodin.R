@@ -765,7 +765,7 @@ test_that("every model draws vertically", {
   for (model in list(sir_ode, seadrs_ode, seadrs_discrete, sir_age,
                     seir_greek, sirs_vaccine_greek, seir_age_greek,
                     ageing_discrete, ageing_ode, sir_outputs,
-                    seadrs_counters)) {
+                    seadrs_counters, outputs_spread, ageing_some)) {
     for (group in c(TRUE, FALSE)) {
       code <- suppressMessages(eval(bquote(flodin(
         .(model), orientation = "vertical", outputs = TRUE,
@@ -788,4 +788,61 @@ test_that("fields of drawn objects map across when turned", {
   expect_equal(o$gap(0.3), "lgap")
   expect_equal(o$dir("down"), "left")
   expect_equal(orientation(FALSE)$gap(0.3), "-lgap")
+})
+
+
+test_that("a flow from the main row into a side row bends", {
+  code <- eval(bquote(flodin(.(outputs_spread))))
+  expect_match(inline_labels(code), "bendx(S, V, label_to = expression(nu))",
+               fixed = TRUE)
+  code <- eval(bquote(flodin(.(outputs_spread), orientation = "vertical")))
+  expect_match(inline_labels(code), "bendy(S, V, label_to = expression(nu))",
+               fixed = TRUE)
+  ## an import below the top comes in from the right
+  expect_match(code, "in_I <- flowx(to = I, length = -xgap,", fixed = TRUE)
+})
+
+
+test_that("strata ageing of only some compartments is drawn from each", {
+  for (orientation in c("horizontal", "vertical")) {
+    code <- eval(bquote(flodin(.(ageing_some), orientation = .(orientation))))
+    expect_match(code, "label = rates$between_S", fixed = TRUE)
+    expect_match(code, "label = rates$between_R", fixed = TRUE)
+    expect_no_match(code, "between_I", fixed = TRUE)
+    expect_no_match(code, "between_all", fixed = TRUE)
+  }
+  ## vertically, out of the left of each box into the next layer
+  expect_match(code, "between_S <- flowx(from = g$S, length = -(g$S$x0 - g$x0",
+               fixed = TRUE)
+  expect_match(code, "between_R <- flowx(from = g$R, length = -(g$R$x0 - g$x0",
+               fixed = TRUE)
+})
+
+
+test_that("with deaths from every compartment, imports come from outside the box", {
+  m <- quote({
+    deriv(S) <- mu * N - beta * S * I / N - mu * S
+    deriv(I) <- beta * S * I / N + iota - gamma * I - mu * I
+    deriv(R) <- gamma * I - mu * R
+    initial(S) <- N - 1
+    initial(I) <- 1
+    initial(R) <- 0
+    N <- parameter(1000)
+    beta <- parameter(0.2)
+    gamma <- parameter(0.1)
+    mu <- parameter()
+    iota <- parameter()
+  })
+  code <- eval(bquote(flodin(.(m))))
+  expect_match(code, "out_all <- ", fixed = TRUE)
+  expect_match(code, "in_I <- flowy(to = g$I, length = -(g$y1 - g$I$y1 + ygap)",
+               fixed = TRUE)
+  ## vertically, births come from the top and imports from the right
+  code <- eval(bquote(flodin(.(m), orientation = "vertical")))
+  expect_match(code, "in_S <- flowy(to = g$S, length = -(g$y1 - g$S$y1 + ygap)",
+               fixed = TRUE)
+  expect_match(code, "in_I <- flowx(to = g$I, length = -(g$x1 - g$I$x1 + xgap)",
+               fixed = TRUE)
+  skip_if_not_installed("flodia")
+  expect_no_error(flodia::flodia_null(flodin_function(code)))
 })

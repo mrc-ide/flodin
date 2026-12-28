@@ -297,3 +297,49 @@ seadrs_counters <- quote({
   gamma <- parameter(0.1)
   omega <- parameter()
 })
+
+
+## Imports into I; S -> V bends off the main row, which V also enters
+## from I; outputs of two separate flows, two compartments and an import
+outputs_spread <- quote({
+  deriv(S) <- -beta * S * I / N - nu * S
+  deriv(E) <- beta * S * I / N - sigma * E
+  deriv(I) <- sigma * E + iota - gamma * I - delta * I
+  deriv(R) <- gamma * I
+  deriv(V) <- nu * S + delta * I
+  output(moves) <- sigma * E + gamma * I
+  output(unwell) <- I + V
+  output(imports) <- iota
+  initial(S) <- 999
+  initial(E) <- 0
+  initial(I) <- 1
+  initial(R) <- 0
+  initial(V) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+  delta <- parameter(0.1)
+  nu <- parameter(0.01)
+  iota <- parameter(0.1)
+})
+
+
+## Only S and R age, so ageing is drawn from each rather than shared
+ageing_some <- quote({
+  deriv(S[1]) <- -lambda * S[1] - alpha * S[1]
+  deriv(S[2:n_age]) <- -lambda * S[i] + alpha * S[i - 1] - alpha * S[i]
+  deriv(I[]) <- lambda * S[i] - gamma * I[i]
+  deriv(R[1]) <- gamma * I[1] - alpha * R[1]
+  deriv(R[2:n_age]) <- gamma * I[i] + alpha * R[i - 1] - alpha * R[i]
+  initial(S[]) <- 100
+  initial(I[]) <- 1
+  initial(R[]) <- 0
+  lambda <- beta * sum(I) / N
+  N <- parameter()
+  beta <- parameter()
+  gamma <- parameter()
+  alpha <- parameter()
+  n_age <- parameter()
+  dim(S, I, R) <- n_age
+})
