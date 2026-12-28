@@ -77,7 +77,9 @@ test_that("array compartments are subscripted and boxed", {
   expect_match(inline_labels(code), "stratum <- function() {", fixed = TRUE)
   expect_match(inline_labels(code), "g <- group(stratum", fixed = TRUE)
   expect_match(inline_labels(code), '"i = 1, ..., n_age"', fixed = TRUE)
-  expect_match(inline_labels(code), "flowx(S, E, label = expression(lambda))", fixed = TRUE)
+  ## lambda varies by stratum, so is indexed like the compartments
+  expect_match(inline_labels(code), "flowx(S, E, label = expression(lambda[i]))", fixed = TRUE)
+  expect_match(inline_labels(code), "flowx(E, I, label = expression(sigma))", fixed = TRUE)
 })
 
 

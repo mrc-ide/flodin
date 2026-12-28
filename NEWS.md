@@ -4,6 +4,12 @@
   running down the page: the horizontal layout turned a quarter clockwise, with
   labels set beside vertical flows. Strata can be stacked or boxed, but not yet
   drawn side by side vertically (#3).
+* Quantities in a rate that vary by stratum keep their index in the label:
+  `lambda[i] * S[i]` is labelled `lambda[i]`, not `lambda`. Any array with the
+  same dimensions as the compartment is indexed like it, in rates and split
+  fractions; arrays summed over are left alone.
+* A reduction written in a compartment's equation, e.g. `sum(I)`, is labelled
+  as written rather than as odin2's internal `OdinReduce(...)` call.
 
 # flodin 0.0.4
 

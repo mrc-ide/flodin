@@ -91,6 +91,15 @@ model_flows <- function(dat) {
   flows <- resolve_splits(flows, dat)
   flows$rate <- vapply(seq_len(nrow(flows)), function(i)
     per_capita_rate(flows$term[[i]], flows$from[[i]], dat), "")
+  ## terms are read with array indices dropped; put back the index of
+  ## quantities that vary by stratum, so lambda[i] * S[i] is labelled
+  ## lambda[i] rather than lambda
+  arrays <- odin_array_dims(dat)
+  v <- ifelse(is.na(flows$from), flows$to, flows$from)
+  flows$rate <- mapply(index_label, flows$rate, v, MoreArgs = list(arrays),
+                       USE.NAMES = FALSE)
+  flows$frac <- mapply(index_label, flows$frac, v, MoreArgs = list(arrays),
+                       USE.NAMES = FALSE)
   rownames(flows) <- NULL
   structure(flows[c("from", "to", "term", "rate", "frac")],
             written = flows$written)
@@ -178,6 +187,36 @@ drop_counters <- function(dat) {
 }
 
 
+## A label with each array that has the same dimensions as compartment
+## `v` indexed as that compartment's stratum: lambda becomes lambda[i]
+## (lambda[i, j] for two-dimensional strata). Arrays summed over, as in
+## beta * sum(I), are left alone, as are labels of scalar compartments.
+index_label <- function(label, v, arrays) {
+  if (is.na(label) || is.na(v) || is.null(arrays[[v]])) {
+    return(label)
+  }
+  dims <- arrays[[v]]
+  index <- lapply(odin_index_names(length(dims)), as.name)
+  reductions <- c("sum", "prod", "min", "max", "mean")
+  walk <- function(expr) {
+    if (is.name(expr)) {
+      d <- arrays[[as.character(expr)]]
+      if (!is.null(d) && identical(d, dims)) {
+        return(as.call(c(list(as.name("["), expr), index)))
+      }
+      return(expr)
+    }
+    if (is.call(expr) && !is_call_to(expr, "[") &&
+        !(is.name(expr[[1]]) && as.character(expr[[1]]) %in% reductions)) {
+      ## leave the function name alone
+      expr[-1] <- lapply(as.list(expr)[-1], walk)
+    }
+    expr
+  }
+  deparse_str(walk(str2lang(label)))
+}
+
+
 flow_row <- function(from, to, term) {
   data.frame(from = as.character(from), to = as.character(to), term = term,
              frac = NA_character_)
@@ -189,7 +228,7 @@ compartment_terms <- function(dat) {
   is_discrete <- dat$time == "discrete"
   ret <- lapply(odin_compartment_equations(dat), function(eq) {
     name <- eq$lhs$name
-    terms <- additive_terms(strip_index(eq$rhs$expr))
+    terms <- additive_terms(strip_index(odin_unreduce(eq$rhs$expr)))
     ret <- data.frame(
       var = rep(name, length(terms)),
       sign = vapply(terms, function(x) x$sign, numeric(1)),

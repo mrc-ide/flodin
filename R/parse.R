@@ -40,6 +40,22 @@ odin_read_variables <- function(dat) {
 }
 
 
+## An expression with odin2's rewriting of reductions undone:
+## sum(I) in an equation becomes
+## OdinReduce(fn = "sum", what = "I", index = NULL, expr = sum(I)),
+## which keeps the original as `expr`
+odin_unreduce <- function(expr) {
+  if (!is.call(expr)) {
+    return(expr)
+  }
+  if (identical(expr[[1]], as.name("OdinReduce")) && !is.null(expr$expr)) {
+    return(expr$expr)
+  }
+  expr[] <- lapply(as.list(expr), odin_unreduce)
+  expr
+}
+
+
 ## The equations that move people between compartments: update() for
 ## discrete-time models, deriv() for continuous-time ones.
 odin_compartment_equations <- function(dat) {
@@ -74,6 +90,19 @@ odin_compartment_dims <- function(dat, names = dat$variables) {
     arrays$dims[[match(arrays$alias[[i]], arrays$name)]]
   })
   stats::setNames(ret, names)
+}
+
+
+## The dimensions of every array in the model, as strings (e.g.
+## "n_age"), by name; odin2 records them once per group of arrays
+## sharing them, on the array named in `alias`
+odin_array_dims <- function(dat) {
+  arrays <- dat$storage$arrays
+  ret <- lapply(seq_len(nrow(arrays)), function(i) {
+    d <- arrays$dims[[match(arrays$alias[[i]], arrays$name)]]
+    vapply(d, deparse_str, "")
+  })
+  stats::setNames(ret, arrays$name)
 }
 
 
