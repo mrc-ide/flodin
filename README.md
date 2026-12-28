@@ -68,6 +68,9 @@ compartments (the infectious ones, e.g. I in `beta * I / N`) are coloured
 differently; `flodin_infectious()` lists them. Use `flodin_flows()` to see the
 flows that were found.
 
+Use `orientation = "vertical"` to run the main chain down the page instead
+of across it.
+
 Outputs (`output()` equations, and variables that count a flow such as
 `update(inc) <- inc + n_SI`) are never drawn as compartments. With
 `outputs = TRUE` each is drawn as a dashed line to a label, from the flow it

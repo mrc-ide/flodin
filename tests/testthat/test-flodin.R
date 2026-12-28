@@ -705,3 +705,85 @@ test_that("compartments named like the generated code's objects are refused", {
              "initial(in_S) <- 0", "b <- parameter()"), input_type = "text"),
     "in_S")
 })
+
+
+test_that("the vertical layout runs the chain down the page (#3)", {
+  code <- eval(bquote(flodin(.(seadrs_ode), orientation = "vertical")))
+  expect_match(code, "E <- node(x = 0, y = -1 * (2 * r + ygap)", fixed = TRUE)
+  ## splits fan out left and right
+  expect_match(code, "D <- node(x = 0.5 * (2 * r + xgap), y = -2 * (2 * r + ygap)",
+               fixed = TRUE)
+  expect_match(code, "flowy(S, E, label = rates$S_E, label_gap = beside(rates$S_E))",
+               fixed = TRUE)
+  expect_match(code, "forky(E, to0 = A, to1 = D, ", fixed = TRUE)
+  ## loops round the right, births in through the top of the box and
+  ## deaths out of its bottom
+  expect_match(code, "loop1 <- turnx(R, mid_x = max(S$x1, E$x1, D$x1, A$x1, R$x1) + 1 * xgap / 2, S",
+               fixed = TRUE)
+  expect_match(code, "in_S <- flowy(to = g$S, length = -(g$y1 - g$S$y1 + ygap)",
+               fixed = TRUE)
+  expect_match(code, "out_all <- flowy(from = g, length = -ygap", fixed = TRUE)
+  expect_match(code, "beside <- function(label)", fixed = TRUE)
+  expect_no_match(code, "flowx(S, E", fixed = TRUE)
+})
+
+
+test_that("vertically, outflows leave to the left and inflows come from the right", {
+  code <- eval(bquote(flodin(.(seadrs_ode), orientation = "vertical",
+                             group_outflows = FALSE)))
+  expect_match(code, "out_E <- flowx(from = E, length = -xgap", fixed = TRUE)
+  expect_match(code, "in_S <- flowx(to = S, length = -xgap", fixed = TRUE)
+})
+
+
+test_that("strata are stacked to the lower left vertically", {
+  code <- eval(bquote(flodin(.(ageing_ode), orientation = "vertical")))
+  expect_match(code, "x0 <- g$x0 - k * d", fixed = TRUE)
+  expect_match(code, "layer1 <- list(x0 = g$x0 - d", fixed = TRUE)
+  expect_match(code, "extent <- list(x0 = g$x0 - 2 * d, x1 = g$x1, y0 = g$y0 - 2 * d, y1 = g$y1)",
+               fixed = TRUE)
+  ## strata that would be drawn side by side are stacked instead, with
+  ## each compartment's flow between strata out of the left of the box
+  code <- eval(bquote(flodin(.(ageing_discrete), orientation = "vertical")))
+  expect_match(code, "layer(2)", fixed = TRUE)
+  expect_no_match(code, "g2 <- group(", fixed = TRUE)
+})
+
+
+test_that("side-by-side strata are refused vertically", {
+  expect_error(
+    eval(bquote(flodin(.(ageing_ode), orientation = "vertical",
+                       strata_layout = "side"))),
+    "not yet available")
+})
+
+
+test_that("every model draws vertically", {
+  skip_if_not_installed("flodia")
+  for (model in list(sir_ode, seadrs_ode, seadrs_discrete, sir_age,
+                    seir_greek, sirs_vaccine_greek, seir_age_greek,
+                    ageing_discrete, ageing_ode, sir_outputs,
+                    seadrs_counters)) {
+    for (group in c(TRUE, FALSE)) {
+      code <- suppressMessages(eval(bquote(flodin(
+        .(model), orientation = "vertical", outputs = TRUE,
+        group_outflows = .(group)))))
+      z <- flodia::flodia_null(flodin_function(code))
+      expect_true(all(is.finite(unlist(z[c("x0", "x1", "y0", "y1")]))))
+      expect_lt(z$x0, z$x1)
+      expect_lt(z$y0, z$y1)
+    }
+  }
+})
+
+
+test_that("fields of drawn objects map across when turned", {
+  expect_equal(swap_fields("(a$x0 + a$x1) / 2"), "(a$y1 + a$y0) / 2")
+  expect_equal(swap_fields("b$turn$y"), "b$turn$x")
+  expect_equal(swap_fields("c$y0 - lgap"), "c$x0 - lgap")
+  o <- orientation(TRUE)
+  expect_equal(o$pos(0.3), 0.7)
+  expect_equal(o$gap(0.3), "lgap")
+  expect_equal(o$dir("down"), "left")
+  expect_equal(orientation(FALSE)$gap(0.3), "-lgap")
+})

@@ -14,6 +14,7 @@ flodin(
   time_note = TRUE,
   strata_layout = c("auto", "stack", "side"),
   outputs = FALSE,
+  orientation = c("horizontal", "vertical"),
   r = 0.1,
   xgap = NULL,
   ygap = 0.25
@@ -66,6 +67,16 @@ a flow between strata, are listed in a message and not drawn.
 Variables that only count a flow are never drawn as compartments,
 whatever this is set to.}
 
+\item{orientation}{Which way the main chain of compartments runs:
+\code{"horizontal"} (the default), left to right, or \code{"vertical"}, top
+to bottom. The vertical layout is the horizontal one turned a
+quarter clockwise: splits fan out left and right, loops go round
+the right, outflows leave to the left and inflows come in from
+the right (or, into a box around the model, through its top), and
+strata are stacked behind and to the lower left.
+\code{strata_layout = "side"} is not yet available vertically, and
+\code{"auto"} stacks the strata instead.}
+
 \item{r, xgap, ygap}{The node radius and the horizontal and vertical
 gaps between nodes, written into the generated code. By default
 (\code{xgap = NULL}) the horizontal gap is 0.35, widened if needed so
@@ -105,6 +116,9 @@ from box to box when every compartment has them at the same rate,
 and from compartment to compartment otherwise, straight down or
 round the left of the boxes. They run downwards when stratum \code{i}
 takes from stratum \code{i - 1}, and upwards when it takes from \code{i + 1}.
+
+With \code{orientation = "vertical"} the same layout is turned a quarter
+clockwise, so the main chain runs down the page.
 
 Quantities in a rate that change over time (depending on \code{time}
 or an interpolated value, directly or through other equations) are

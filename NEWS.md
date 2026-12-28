@@ -1,3 +1,10 @@
+# flodin 0.0.5
+
+* `flodin(orientation = "vertical")` lays the diagram out with the main chain
+  running down the page: the horizontal layout turned a quarter clockwise, with
+  labels set beside vertical flows. Strata can be stacked or boxed, but not yet
+  drawn side by side vertically (#3).
+
 # flodin 0.0.4
 
 * `flodin(outputs = TRUE)` draws the model's outputs as labelled dashed lines:
