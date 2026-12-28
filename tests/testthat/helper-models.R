@@ -209,3 +209,36 @@ ageing_ode <- quote({
   n_age <- parameter()
   dim(S, E, D, A, R) <- n_age
 })
+
+
+## Generated code with the entries of its `labels` and `rates` lists
+## written in where they are used, so tests can check what each node and
+## flow is labelled with
+inline_labels <- function(code) {
+  lines <- strsplit(code, "\n")[[1]]
+  for (obj in c("rates", "labels")) {
+    start <- match(sprintf("  %s <- list(", obj), lines)
+    if (is.na(start)) {
+      next
+    }
+    end <- start + match("  )", lines[-seq_len(start)])
+    entries <- lines[seq(start + 1, end - 1)]
+    m <- regmatches(entries, regexec("^    ([^ ]+) = (.*?),?$", entries))
+    ids <- vapply(m, `[[`, "", 2)
+    values <- vapply(m, `[[`, "", 3)
+    for (k in order(-nchar(ids))) {
+      if (ids[[k]] == ".strata") {
+        texts <- eval(str2lang(values[[k]]))
+        for (j in seq_along(texts)) {
+          code <- gsub(sprintf("labels$.strata[[%d]]", j), deparse(texts[[j]]),
+                       code, fixed = TRUE)
+        }
+        code <- gsub("labels$.strata", values[[k]], code, fixed = TRUE)
+      } else {
+        code <- gsub(sprintf("\\b%s\\$%s\\b", obj, ids[[k]]), values[[k]],
+                     code, perl = TRUE)
+      }
+    }
+  }
+  code
+}

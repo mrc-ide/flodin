@@ -68,6 +68,28 @@ compartments (the infectious ones, e.g. I in `beta * I / N`) are coloured
 differently; `flodin_infectious()` lists them. Use `flodin_flows()` to see the
 flows that were found.
 
+The labels and colours are set in lists at the top of the generated code, so
+renaming a compartment or a flow, or recolouring one, is a one-line change:
+
+```r
+  labels <- list(
+    S = "S",
+    E = "E",
+    ...
+  )
+  rates <- list(
+    S_E = expression(beta * (D + A)/N),
+    E_split = expression(sigma),
+    ...
+  )
+  palette <- list(infectious = light_palette("rdor"), other = "grey80")
+  col <- list(
+    S = palette$other,
+    D = palette$infectious,
+    ...
+  )
+```
+
 ## License
 
 MIT © Imperial College of Science, Technology and Medicine

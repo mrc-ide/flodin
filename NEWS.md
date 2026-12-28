@@ -1,3 +1,12 @@
+# flodin 0.0.3
+
+* The generated code sets the compartment labels, flow labels and colours in
+  lists at the top (`labels`, `rates`, and `col`, drawn from `palette`), so
+  each can be renamed or recoloured in one place (#1).
+* Compartments named like an object the generated code uses (e.g. `col`, `r`,
+  `extent`) are refused with a clear error, rather than producing code that
+  fails to draw.
+
 # flodin 0.0.2
 
 * Outflows written with their rates grouped, e.g. `-(sigma + mu) * E`, now

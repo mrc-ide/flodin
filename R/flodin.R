@@ -35,13 +35,24 @@
 ##' labels from there. Use [flodin_function()] to turn it into a
 ##' function to plot straight away.
 ##'
+##' The labels and colours are set in lists at the top of the generated
+##' code, so each can be changed in one place: `labels` holds the
+##' compartment labels (and, for a stratified model, `.strata`, the
+##' text labelling the strata), `rates` the flow labels, named by
+##' `from_to` (`in_X` and `out_X` for flows into and out of the model,
+##' `between_X` for flows between strata, `out_all` and `between_all`
+##' for flows shared by every compartment), and `col` each
+##' compartment's colour, drawn from the categories in `palette`.
+##' Compartments can't be given names that the generated code uses for
+##' its own objects, such as `col`, `r` or `extent`.
+##'
 ##' @title Generate flodia code from an odin model
 ##'
 ##' @inheritParams flodin_flows
 ##'
 ##' @param name The name to give the generated flodia function.
 ##'
-##' @param labels How to write flow labels: `"expression"` (the
+##' @param labels How to write the labels: `"expression"` (the
 ##'   default) uses [plotmath][grDevices::plotmath] expressions, so
 ##'   `beta` is drawn as a Greek letter; `"string"` writes them as
 ##'   plain text.
@@ -108,6 +119,7 @@ flodin <- function(expr, input_type = NULL, name = "model_flodia",
                    arg = "name")
   }
   dat <- odin_parse_model(rlang::enquo(expr), input_type, call)
+  check_compartment_names(dat$variables, call)
   flows <- model_flows(dat)
   dims <- odin_compartment_dims(dat)
   note <- if (time_note && dat$time == "discrete") discrete_time_note
@@ -204,7 +216,8 @@ common_outflows <- function(variables, flows) {
 flodia_code <- function(variables, flows, dims, common, infectious, note,
                         name, labels, r, xgap, ygap,
                         strata_layout = "auto", direction = "forward") {
-  label <- label_writer(labels)
+  rates <- rate_registry(labels)
+  label <- rates$label
   shared <- is.na(flows$to) & flows$rate %in% common
   strata <- strata_label(dims)
   ## a box drawn only to collect shared outflows is the edge of the
@@ -250,13 +263,24 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
     sprintf("  xgap <- %s", xgap),
     sprintf("  ygap <- %s", ygap),
     "")
-  if (length(infectious) > 0) {
-    header <- c(
-      header,
-      "  # compartments appearing in a rate (e.g. infectious ones) stand out",
-      '  col <- list(infectious = light_palette("rdor"), other = "grey80")',
-      "")
-  }
+  header <- c(
+    header,
+    labels_code(variables, dims, strata_texts(dims, strata_layout)),
+    "@rates@",
+    if (length(infectious) > 0) {
+      c("  # colours: change a category, or a single compartment; compartments",
+        "  # appearing in a rate (e.g. infectious ones) stand out",
+        '  palette <- list(infectious = light_palette("rdor"), other = "grey80")')
+    } else {
+      c("  # colours: change a category, or a single compartment",
+        '  palette <- list(other = "grey80")')
+    },
+    "  col <- list(",
+    sprintf("    %s = palette$%s%s", variables,
+            ifelse(variables %in% infectious, "infectious", "other"),
+            c(rep(",", length(variables) - 1), "")),
+    "  )",
+    "")
 
   if (is.null(note)) {
     note_code <- character()
@@ -271,7 +295,7 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
 
   if (is.null(strata) && length(common) == 0) {
     out <- c(header, indent(body), note_code, "", "  extent", "}")
-    return(with_spacing(out))
+    return(with_spacing(out, rates$code()))
   }
 
   ## Draw the model inside a box: when every compartment is stratified
@@ -299,7 +323,6 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
   } else if (stacked) {
     ## label the front stratum with the first index and the back one
     ## with the last, leaving room at the bottom left for the label
-    ends <- strata_ends(dims)
     out <- c(out,
              "  # box the first stratum, leaving room below for its label",
              sprintf("  g <- group(%s, oma = c(pad + lab_h, pad, pad, pad))", inner))
@@ -307,8 +330,7 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
     out <- c(out,
              "  # box the stratum, leaving room above for the index label",
              sprintf("  g <- group(%s, oma = c(pad, pad, pad + lab_h, pad))", inner),
-             sprintf("  text(g$x0 + pad, g$y1 - pad - lab_h / 2, %s, adj = 0)",
-                     deparse(strata)))
+             "  text(g$x0 + pad, g$y1 - pad - lab_h / 2, labels$.strata, adj = 0)")
   }
   if (stacked) {
     out <- c(out,
@@ -329,7 +351,7 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
              "",
              "  # flows between strata, into the next layer",
              if (length(common_between) > 0) {
-               lab <- label(paste(common_between, collapse = " + "))
+               lab <- label(paste(common_between, collapse = " + "), "between_all")
                c(sprintf("  between_all <- flowy(from = g, length = -0.8 * d, label = %s)",
                          lab),
                  "  layer1 <- list(x0 = g$x0 + d, x1 = g$x1 + d, y0 = g$y0 - d, y1 = g$y1 - d)",
@@ -348,11 +370,9 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
              } else {
                "  lab_x <- pad"
              },
-             sprintf("  text(g$x0 + lab_x, g$y0 + pad + lab_h / 2, %s, adj = 0, cex = 0.8)",
-                     deparse(ends$first)),
+             "  text(g$x0 + lab_x, g$y0 + pad + lab_h / 2, labels$.strata[[1]], adj = 0, cex = 0.8)",
              "  text(g$x0 + d + lab_x, g$y0 - d / 2, \"...\", adj = 0, cex = 0.8)",
-             sprintf("  text(g$x0 + 2 * d + lab_x, g$y0 - 3 * d / 2, %s, adj = 0, cex = 0.8)",
-                     deparse(ends$last)),
+             "  text(g$x0 + 2 * d + lab_x, g$y0 - 3 * d / 2, labels$.strata[[2]], adj = 0, cex = 0.8)",
              "",
              "  extent <- list(x0 = g$x0, x1 = g$x1 + 2 * d, y0 = g$y0 - 2 * d, y1 = g$y1)")
   } else if (!side) {
@@ -377,15 +397,15 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
              if (stacked) {
                ## from the front stratum, past the strata behind
                sprintf("  out_all <- flowx(from = g, length = 2 * d + xgap, label = %s, label_x = g$x1 + 2 * d + xgap / 2)",
-                       label(paste(common, collapse = " + ")))
+                       label(paste(common, collapse = " + "), "out_all"))
              } else {
                sprintf("  out_all <- flowx(from = g, length = xgap, label = %s)",
-                       label(paste(common, collapse = " + ")))
+                       label(paste(common, collapse = " + "), "out_all"))
              },
              "  extent$x1 <- out_all$x1")
   }
   out <- c(out, note_code, "", "  extent", "}")
-  with_spacing(out)
+  with_spacing(out, rates$code())
 }
 
 
@@ -430,7 +450,11 @@ fit_xgap <- function(variables, flows, labels, width_at, min = 0.35,
 
 ## Define the spacing the generated code uses, after r, xgap and ygap,
 ## and return the code as one string
-with_spacing <- function(out) {
+with_spacing <- function(out, rates = character()) {
+  i <- match("@rates@", out)
+  if (!is.na(i)) {
+    out <- append(out[-i], rates, i - 1)
+  }
   uses <- function(x) any(grepl(sprintf("\\b%s\\b", x), out))
   spacing <- c(
     if (uses("lgap")) "  lgap <- 0.05 # gap between a flow and its label",
@@ -452,20 +476,9 @@ with_spacing <- function(out) {
 ## `g`. Ends by setting `extent`.
 side_strata_code <- function(dims, direction, label, common_between, between,
                              clear_below, wrap) {
-  d <- dims[[1]]
-  index <- odin_index_names(length(d))[[1]]
-  if (length(d) == 1 && is.numeric(d[[1]]) && d[[1]] <= 4) {
-    n <- d[[1]]
-    labs <- sprintf("%s = %d", index, seq_len(n))
-    dots <- 0
-  } else {
-    n <- 4
-    last <- vapply(d, deparse_str, "")[[1]]
-    labs <- c(sprintf("%s = 1", index), sprintf("%s = 2", index),
-              sprintf("%s = %s - 1", index, last),
-              sprintf("%s = %s", index, last))
-    dots <- 2
-  }
+  labs <- side_strata_labels(dims)
+  n <- length(labs)
+  dots <- attr(labs, "dots")
   g <- paste0("g", seq_len(n))
   ## gaps (in units of `gap`) above each box: one between neighbours,
   ## three across the gap standing for the strata not drawn
@@ -493,8 +506,8 @@ side_strata_code <- function(dims, direction, label, common_between, between,
     ret <- c(ret, "  lab_x <- pad")
   }
   ret <- c(ret,
-    sprintf("  text(%s$x0 + lab_x, %s$y0 + pad + lab_h / 2, %s, adj = 0, cex = 0.8)",
-            g, g, vapply(labs, deparse, "")),
+    sprintf("  text(%s$x0 + lab_x, %s$y0 + pad + lab_h / 2, labels$.strata[[%d]], adj = 0, cex = 0.8)",
+            g, g, seq_len(n)),
     "",
     "  # flows between strata, labelled in the gap between boxes")
   fwd <- direction == "forward"
@@ -503,11 +516,12 @@ side_strata_code <- function(dims, direction, label, common_between, between,
     b <- g[[k + 1]]
     flows <- c(
       if (length(common_between) > 0) {
-        list(list(v = NULL, lab = label(paste(common_between, collapse = " + "))))
+        list(list(v = NULL, lab = label(paste(common_between, collapse = " + "),
+                                        "between_all")))
       },
       lapply(unique(between$from), function(v) {
         list(v = v, lab = label(paste(between$rate[between$from == v],
-                                      collapse = " + ")))
+                                      collapse = " + "), paste0("between_", v)))
       }))
     for (f in flows) {
       ## the ends of the flow in the upper and lower box
@@ -582,9 +596,69 @@ side_strata_code <- function(dims, direction, label, common_between, between,
 }
 
 
-label_writer <- function(labels) {
-  function(x) {
+## Flow labels are collected into a `rates` list at the top of the
+## generated code, so that each can be renamed in one place; the code
+## drawing a flow refers to its entry by id (e.g. `rates$S_I`). Ids are
+## `from_to`, or `in_X` / `out_X` / `between_X` for flows into or out
+## of the model or between strata; an id reused for a different label
+## gets a suffix.
+rate_registry <- function(labels) {
+  ids <- character()
+  keys <- character()
+  values <- character()
+  write <- function(x) {
     if (labels == "expression") sprintf("expression(%s)", x) else deparse(x)
+  }
+  label1 <- function(x, id) {
+    value <- write(x)
+    key <- paste(id, value, sep = "\r")
+    i <- match(key, keys)
+    if (is.na(i)) {
+      new <- utils::tail(make.unique(c(ids, id), sep = "_"), 1)
+      ids <<- c(ids, new)
+      keys <<- c(keys, key)
+      values <<- c(values, value)
+      i <- length(ids)
+    }
+    sprintf("rates$%s", ids[[i]])
+  }
+  list(
+    label = function(x, id) {
+      unname(mapply(label1, x, id, USE.NAMES = FALSE))
+    },
+    write = write,
+    code = function() {
+      if (length(ids) == 0) {
+        return(character())
+      }
+      c("  # flow labels, by from_to (in_X, out_X: into or out of the model)",
+        "  rates <- list(",
+        sprintf("    %s = %s%s", ids, values,
+                c(rep(",", length(ids) - 1), "")),
+        "  )",
+        "")
+    })
+}
+
+
+## Names the generated code uses for its own objects, alongside the
+## nodes, which are named after the compartments
+reserved_names <- c(
+  "r", "xgap", "ygap", "lgap", "pad", "lab_h", "labels", "rates",
+  "palette", "col", "extent", "g", "d", "h", "gap", "lab_x", "layer",
+  "layer1", "stratum", "compartments", "strata", "between_all", "out_all")
+
+
+check_compartment_names <- function(variables, call = NULL) {
+  bad <- variables[variables %in% reserved_names |
+                     grepl("^(g|loop|loop_under)[0-9]+$", variables) |
+                     grepl("^(in|out|between)_", variables)]
+  if (length(bad) > 0) {
+    cli::cli_abort(
+      c("{cli::qty(length(bad))}Compartment name{?s} {.val {bad}} {?is/are} used by the generated
+         code for its own objects",
+        i = "Rename {cli::qty(length(bad))}{?it/them} in the model to draw it with flodin"),
+      call = call)
   }
 }
 
@@ -600,6 +674,54 @@ strata_label <- function(dims) {
   d <- dims[[1]]
   paste(sprintf("%s = 1, ..., %s", odin_index_names(length(d)),
                 vapply(d, deparse_str, "")), collapse = "; ")
+}
+
+
+## The texts labelling the strata, as written into `labels$.strata`:
+## the index range for one box, the first and last strata for a stack,
+## and one per box when strata are drawn separately
+strata_texts <- function(dims, strata_layout) {
+  switch(strata_layout,
+         box = strata_label(dims),
+         stack = unlist(strata_ends(dims), use.names = FALSE),
+         side = as.vector(side_strata_labels(dims)),
+         NULL)
+}
+
+
+## The strata drawn as separate boxes: every one of a few of fixed
+## number, otherwise the first two and last two, with a gap (after box
+## `dots`) standing for the rest
+side_strata_labels <- function(dims) {
+  d <- dims[[1]]
+  index <- odin_index_names(length(d))[[1]]
+  if (length(d) == 1 && is.numeric(d[[1]]) && d[[1]] <= 4) {
+    ret <- sprintf("%s = %d", index, seq_len(d[[1]]))
+    dots <- 0
+  } else {
+    last <- vapply(d, deparse_str, "")[[1]]
+    ret <- c(sprintf("%s = 1", index), sprintf("%s = 2", index),
+             sprintf("%s = %s - 1", index, last),
+             sprintf("%s = %s", index, last))
+    dots <- 2
+  }
+  structure(ret, dots = dots)
+}
+
+
+## The compartment labels, set at the top of the generated code
+labels_code <- function(variables, dims, strata_texts) {
+  entries <- c(
+    sprintf("%s = %s", variables,
+            vapply(variables, function(v) node_label(v, dims[[v]]), "")),
+    if (length(strata_texts) > 0) {
+      sprintf(".strata = %s", deparse_str(strata_texts))
+    })
+  c("  # compartment labels",
+    "  labels <- list(",
+    sprintf("    %s%s", entries, c(rep(",", length(entries) - 1), "")),
+    "  )",
+    "")
 }
 
 
@@ -642,16 +764,13 @@ flodia_body <- function(variables, flows, dims, infectious, label,
 
   out <- "# compartments"
   for (v in variables[order(rank)]) {
-    col <- if (length(infectious) == 0) "" else
-      sprintf(", node_col = col$%s",
-              if (v %in% infectious) "infectious" else "other")
     out <- c(out, sprintf(
-      "%s <- node(x = %s, y = %s, r = r, label = %s%s)",
+      "%s <- node(x = %s, y = %s, r = r, label = labels$%s, node_col = col$%s)",
       v, grid_pos(rank[[v]], "xgap"),
       if (side_by_side) sub("^y0 \\+ 0$", "y0",
                             paste("y0 +", grid_pos(row[[v]], "ygap"))) else
         grid_pos(row[[v]], "ygap"),
-      node_label(v, dims[[v]]), col))
+      v, v))
   }
 
   out <- c(out, "", "# flows")
@@ -671,9 +790,10 @@ flodia_body <- function(variables, flows, dims, infectious, label,
     k <- k[order(row[to])]
     is_split <- !anyNA(e$frac[k]) && e$rate[[k[[1]]]] == e$rate[[k[[2]]]]
     if (is_split) {
-      labs <- c(label(e$rate[[k[[1]]]]), label(e$frac[k]))
+      labs <- c(label(e$rate[[k[[1]]]], paste0(f, "_split")),
+                label(e$frac[k], paste0(f, "_", e$to[k])))
     } else {
-      labs <- c("NULL", label(e$rate[k]))
+      labs <- c("NULL", label(e$rate[k], paste0(f, "_", e$to[k])))
     }
     out <- c(out, sprintf(
       "forkx(%s, to0 = %s, to1 = %s, label_from = %s, label_to0 = %s, label_to1 = %s)",
@@ -696,7 +816,7 @@ flodia_body <- function(variables, flows, dims, infectious, label,
   for (i in which(!done)) {
     f <- e$from[[i]]
     t <- e$to[[i]]
-    lab <- label(e$rate[[i]])
+    lab <- label(e$rate[[i]], paste0(f, "_", t))
     if (e$back[[i]]) {
       ## loops back from below the main row go underneath
       under <- min(row[[f]], row[[t]]) < 0
@@ -784,7 +904,7 @@ flodia_body <- function(variables, flows, dims, infectious, label,
   outside <- character()
   for (v in unique(ins$to)) {
     id <- paste0("in_", v)
-    lab <- label(paste(ins$rate[ins$to == v], collapse = " + "))
+    lab <- label(paste(ins$rate[ins$to == v], collapse = " + "), id)
     if (inflows_outside) {
       if (from_left(v)) {
         ## from xgap left of the box, through its left edge
@@ -810,7 +930,7 @@ flodia_body <- function(variables, flows, dims, infectious, label,
     out <- c(out, sprintf(
       "%s <- flowy(from = %s, length = %sygap, label = %s, pos = %s, label_gap = %s)",
       id, v, if (up) "" else "-",
-      label(paste(outs$rate[outs$from == v], collapse = " + ")),
+      label(paste(outs$rate[outs$from == v], collapse = " + "), id),
       pos[[id]], outer_gap(pos[[id]])))
     extent <- c(extent, sprintf("%s$%s", id, if (up) "y1" else "y0"))
   }
@@ -822,7 +942,7 @@ flodia_body <- function(variables, flows, dims, infectious, label,
   between_code <- character()
   for (v in if (side_by_side) character() else unique(between$from)) {
     id <- paste0("between_", v)
-    lab <- label(paste(between$rate[between$from == v], collapse = " + "))
+    lab <- label(paste(between$rate[between$from == v], collapse = " + "), id)
     between_code <- c(between_code, sprintf(
       "%s <- flowy(from = g$%s, length = -(g$%s$y0 - g$y0 + d / 2), label = %s, pos = %s, label_gap = %s, label_y = (g$%s$y0 + g$y0) / 2)",
       id, v, v, lab, pos[[id]], outer_gap(pos[[id]]), v),

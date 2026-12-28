@@ -27,7 +27,7 @@ expression, a character vector of code, or a path to a file.}
 
 \item{name}{The name to give the generated flodia function.}
 
-\item{labels}{How to write flow labels: \code{"expression"} (the
+\item{labels}{How to write the labels: \code{"expression"} (the
 default) uses \link[grDevices:plotmath]{plotmath} expressions, so
 \code{beta} is drawn as a Greek letter; \code{"string"} writes them as
 plain text.}
@@ -105,6 +105,17 @@ The result is R source for a flodia function, meant as a starting
 point: print it, paste it into a script and adjust positions and
 labels from there. Use \code{\link[=flodin_function]{flodin_function()}} to turn it into a
 function to plot straight away.
+
+The labels and colours are set in lists at the top of the generated
+code, so each can be changed in one place: \code{labels} holds the
+compartment labels (and, for a stratified model, \code{.strata}, the
+text labelling the strata), \code{rates} the flow labels, named by
+\code{from_to} (\code{in_X} and \code{out_X} for flows into and out of the model,
+\code{between_X} for flows between strata, \code{out_all} and \code{between_all}
+for flows shared by every compartment), and \code{col} each
+compartment's colour, drawn from the categories in \code{palette}.
+Compartments can't be given names that the generated code uses for
+its own objects, such as \code{col}, \code{r} or \code{extent}.
 }
 \examples{
 code <- flodin({
