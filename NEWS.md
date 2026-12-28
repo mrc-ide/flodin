@@ -1,3 +1,9 @@
+# flodin 0.0.2
+
+* Outflows written with their rates grouped, e.g. `-(sigma + mu) * E`, now
+  pair with the matching inflow (`sigma * E`), as if the terms had been written
+  separately, so the E → I flow is no longer lost (#4).
+
 # flodin 0.0.1
 
 * Initial version: `flodin()` generates flodia code from an odin2 model,
