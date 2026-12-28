@@ -242,3 +242,58 @@ inline_labels <- function(code) {
   }
   code
 }
+
+
+## Outputs: incidence of a flow, prevalence of a compartment, and one
+## that measures neither
+sir_outputs <- quote({
+  deriv(S) <- -beta * S * I / N
+  deriv(I) <- beta * S * I / N - gamma * I
+  deriv(R) <- gamma * I
+  output(incidence) <- beta * S * I / N
+  output(prevalence) <- I / N
+  output(total) <- N
+  initial(S) <- N - 1
+  initial(I) <- 1
+  initial(R) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  gamma <- parameter(0.1)
+})
+
+
+## Counters of flows in a discrete-time model: reset each step (inc,
+## cases), counting a flow that is then split (prog), and counting a
+## flow back up the chain (waned)
+seadrs_counters <- quote({
+  update(S) <- S - n_SE + n_RS
+  update(E) <- E + n_SE - n_E
+  update(D) <- D + n_ED - n_DR
+  update(A) <- A + n_EA - n_AR
+  update(R) <- R + n_DR + n_AR - n_RS
+  update(inc) <- inc + n_SE
+  update(cases) <- cases + n_ED
+  update(waned) <- waned + n_RS
+  update(prog) <- prog + n_E
+  initial(inc, zero_every = 1) <- 0
+  initial(cases, zero_every = 1) <- 0
+  initial(waned) <- 0
+  initial(prog) <- 0
+  initial(S) <- 990
+  initial(E) <- 0
+  initial(D) <- 10
+  initial(A) <- 0
+  initial(R) <- 0
+  n_SE <- Binomial(S, 1 - exp(-beta * (D + A) / 1000 * dt))
+  n_E <- Binomial(E, 1 - exp(-sigma * dt))
+  n_ED <- Binomial(n_E, p)
+  n_EA <- n_E - n_ED
+  n_DR <- Binomial(D, 1 - exp(-gamma * dt))
+  n_AR <- Binomial(A, 1 - exp(-gamma * dt))
+  n_RS <- Binomial(R, 1 - exp(-omega * dt))
+  beta <- parameter(0.2)
+  sigma <- parameter()
+  p <- parameter()
+  gamma <- parameter(0.1)
+  omega <- parameter()
+})

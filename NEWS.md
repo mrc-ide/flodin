@@ -1,3 +1,15 @@
+# flodin 0.0.4
+
+* `flodin(outputs = TRUE)` draws the model's outputs as labelled dashed lines:
+  from the flow an output measures (e.g. incidence) or the compartment
+  (e.g. prevalence). `flodin_outputs()` lists the outputs and what each
+  measures (#2).
+* `output()` equations are no longer drawn as compartments.
+* Variables that count a flow rather than hold people (e.g.
+  `update(inc) <- inc + n_SI` with `initial(inc, zero_every = 1)`, or
+  `deriv(cum_inc) <- beta * S * I / N`) are no longer drawn as compartments
+  with an inflow from nowhere.
+
 # flodin 0.0.3
 
 * The generated code sets the compartment labels, flow labels and colours in

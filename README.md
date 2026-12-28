@@ -68,6 +68,12 @@ compartments (the infectious ones, e.g. I in `beta * I / N`) are coloured
 differently; `flodin_infectious()` lists them. Use `flodin_flows()` to see the
 flows that were found.
 
+Outputs (`output()` equations, and variables that count a flow such as
+`update(inc) <- inc + n_SI`) are never drawn as compartments. With
+`outputs = TRUE` each is drawn as a dashed line to a label, from the flow it
+measures (incidence) or the compartment (prevalence); `flodin_outputs()` lists
+what each measures.
+
 The labels and colours are set in lists at the top of the generated code, so
 renaming a compartment or a flow, or recolouring one, is a one-line change:
 

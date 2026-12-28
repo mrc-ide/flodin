@@ -13,6 +13,7 @@ flodin(
   colour_infectious = TRUE,
   time_note = TRUE,
   strata_layout = c("auto", "stack", "side"),
+  outputs = FALSE,
   r = 0.1,
   xgap = NULL,
   ygap = 0.25
@@ -56,6 +57,14 @@ as separate boxes, one below another. The default, \code{"auto"},
 stacks them when every compartment moves between strata at the
 same rate, and draws them separately otherwise. \code{"side"} also applies to strata that are
 not linked, which are otherwise drawn as one labelled box.}
+
+\item{outputs}{Whether to draw the model's outputs (see
+\code{\link[=flodin_outputs]{flodin_outputs()}}): each output that measures a flow (e.g.
+incidence) or a compartment (e.g. prevalence) is drawn as a dashed
+line from it to a label. Outputs that are neither, or that measure
+a flow between strata, are listed in a message and not drawn.
+Variables that only count a flow are never drawn as compartments,
+whatever this is set to.}
 
 \item{r, xgap, ygap}{The node radius and the horizontal and vertical
 gaps between nodes, written into the generated code. By default

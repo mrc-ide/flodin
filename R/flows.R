@@ -65,10 +65,9 @@ flodin_flows <- function(expr, input_type = NULL) {
 
 
 model_flows <- function(dat) {
-  terms <- compartment_terms(dat)
-  out <- terms[terms$sign < 0, ]
-  inn <- terms[terms$sign > 0, ]
-  out <- expand_grouped_outflows(out, inn)
+  terms <- model_terms(dat)
+  out <- terms$out
+  inn <- terms$inn
 
   flows <- list()
   used_in <- logical(nrow(inn))
@@ -86,11 +85,96 @@ model_flows <- function(dat) {
     flows[[length(flows) + 1]] <- flow_row(NA, inn$var[[j]], inn$term[[j]])
   }
   flows <- do.call(rbind, flows)
+  ## the term as written where the flow arrives, which a split
+  ## replaces with the outflow it is part of
+  flows$written <- flows$term
   flows <- resolve_splits(flows, dat)
   flows$rate <- vapply(seq_len(nrow(flows)), function(i)
     per_capita_rate(flows$term[[i]], flows$from[[i]], dat), "")
   rownames(flows) <- NULL
-  flows[c("from", "to", "term", "rate", "frac")]
+  structure(flows[c("from", "to", "term", "rate", "frac")],
+            written = flows$written)
+}
+
+
+## The signed terms of the compartment equations, split into
+## subtracted (`out`) and added (`inn`), with grouped outflows
+## multiplied out where that lets them pair
+model_terms <- function(dat) {
+  terms <- compartment_terms(dat)
+  out <- terms[terms$sign < 0, ]
+  inn <- terms[terms$sign > 0, ]
+  list(out = expand_grouped_outflows(out, inn), inn = inn)
+}
+
+
+## Variables that count a flow rather than hold people: incidence,
+## written update(inc) <- inc + n_SI (often with
+## initial(inc, zero_every = 1)) or deriv(cum_inc) <- beta * S * I / N.
+## A counter never loses anything, and is either reset with zero_every,
+## or adds only terms that already arrive somewhere else (are added to
+## another compartment too, or are split into pieces that are, as n_E
+## into n_ED and n_EA) and is read by no other equation. Each term can
+## only be counted as many times as it arrives more often than it
+## leaves; where it is ambiguous which variable adding a term is the
+## counter, the one declared later is. Returns a named list of the
+## terms each counter adds.
+model_counters <- function(dat) {
+  if (length(dat$variables) < 2) {
+    return(list())
+  }
+  terms <- model_terms(dat)
+  inn <- terms$inn
+  read <- odin_read_variables(dat)
+  reset <- odin_zero_every(dat)
+  added <- function(v) unique(inn$term[inn$var == v])
+  gains_only <- function(v) !any(terms$out$var == v)
+  ## how many more times each term arrives than leaves, counting a
+  ## term split into pieces that arrive elsewhere as arriving once
+  spare <- vapply(unique(inn$term), function(t) {
+    pieces <- vapply(inn$term[inn$term != t], function(x) {
+      isTRUE(split_fraction(x, t, dat)$resolved)
+    }, TRUE)
+    sum(inn$term == t) + any(pieces) - max(sum(terms$out$term == t), 1)
+  }, 0)
+  counters <- character()
+  take <- function(v) {
+    counters <<- c(counters, v)
+    spare[added(v)] <<- spare[added(v)] - 1
+  }
+  for (v in intersect(reset, dat$variables)) {
+    if (gains_only(v)) {
+      take(v)
+    }
+  }
+  for (v in rev(setdiff(dat$variables, reset))) {
+    a <- added(v)
+    if (length(a) > 0 && gains_only(v) && !(v %in% read) &&
+        all(spare[a] > 0)) {
+      take(v)
+    }
+  }
+  ## a model needs some compartments left to draw
+  if (length(counters) == length(dat$variables)) {
+    return(list())
+  }
+  counters <- dat$variables[dat$variables %in% counters]
+  stats::setNames(lapply(counters, added), counters)
+}
+
+
+## Take counters out of a parsed model, keeping them as `counters`
+drop_counters <- function(dat) {
+  counters <- model_counters(dat)
+  dat$counters <- counters
+  if (length(counters) > 0) {
+    dat$variables <- setdiff(dat$variables, names(counters))
+    phase <- if (dat$time == "discrete") "update" else "deriv"
+    eqs <- dat$phases[[phase]]$variables
+    keep <- !vapply(eqs, function(eq) eq$lhs$name %in% names(counters), TRUE)
+    dat$phases[[phase]]$variables <- eqs[keep]
+  }
+  dat
 }
 
 
@@ -517,6 +601,120 @@ subtract_rate <- function(total, other) {
     call(if (b$sign > 0) "+" else "-", a, b$expr)
   }, keep[-1], if (keep[[1]]$sign > 0) keep[[1]]$expr else
     call("-", keep[[1]]$expr))
+}
+
+
+##' Find the outputs of an odin model, and what each measures: a flow
+##' (e.g. incidence) or a compartment (e.g. prevalence).
+##'
+##' Two kinds of output are found:
+##'
+##' * `output()` equations, in continuous-time models;
+##' * variables that count a flow rather than hold people, e.g.
+##'   `update(inc) <- inc + n_SI`, often with
+##'   `initial(inc, zero_every = 1)`, or `deriv(cum_inc) <- beta * S * I / N`.
+##'   These are never drawn as compartments.
+##'
+##' An output measures a flow when it is the flow's term, or a sum of
+##' flows' terms, as written in the model (`beta * S * I / N`, or the
+##' `n_SI` a counter adds), and measures a compartment when it is
+##' otherwise in proportion to one or more compartments (`I / N`). With
+##' `outputs = TRUE`, [flodin()] draws each as a dashed line from that
+##' flow or compartment to a label.
+##'
+##' @title Find the outputs of an odin model
+##'
+##' @inheritParams flodin_flows
+##'
+##' @return A `data.frame` with one row per output and flow or
+##'   compartment it measures, and columns `name`, `kind` (`"flow"`,
+##'   `"compartment"`, or `"other"` for an output that is neither),
+##'   `from`, `to` and `term` (the flow, as in [flodin_flows()], for
+##'   `kind = "flow"`) and `compartment`.
+##'
+##' @export
+##' @examples
+##' flodin_outputs({
+##'   deriv(S) <- -beta * S * I / N
+##'   deriv(I) <- beta * S * I / N - gamma * I
+##'   deriv(R) <- gamma * I
+##'   output(incidence) <- beta * S * I / N
+##'   output(prevalence) <- I / N
+##'   initial(S) <- N - 1
+##'   initial(I) <- 1
+##'   initial(R) <- 0
+##'   N <- parameter(1000)
+##'   beta <- parameter(0.2)
+##'   gamma <- parameter(0.1)
+##' })
+flodin_outputs <- function(expr, input_type = NULL) {
+  call <- environment()
+  dat <- odin_parse_model(rlang::enquo(expr), input_type, call)
+  model_outputs(dat, model_flows(dat))
+}
+
+
+model_outputs <- function(dat, flows) {
+  written <- attr(flows, "written") %||% flows$term
+  key <- function(term) {
+    f <- factor_strings(term)
+    paste(c(sort(f$num), "/", sort(f$den)), collapse = "\r")
+  }
+  key_written <- vapply(written, key, "", USE.NAMES = FALSE)
+  key_term <- vapply(flows$term, key, "", USE.NAMES = FALSE)
+  ## the flows a term is, preferring the term as written where it arrives
+  flows_of <- function(term) {
+    k <- key(term)
+    i <- which(key_written == k)
+    if (length(i) == 0) which(key_term == k) else i
+  }
+  rows <- list()
+  add <- function(name, kind, from = NA, to = NA, compartment = NA,
+                  term = NA) {
+    rows[[length(rows) + 1]] <<- data.frame(
+      name = name, kind = kind, from = as.character(from),
+      to = as.character(to), term = as.character(term),
+      compartment = as.character(compartment))
+  }
+  add_flows <- function(name, terms) {
+    i <- lapply(terms, flows_of)
+    if (length(i) == 0 || any(lengths(i) == 0)) {
+      return(FALSE)
+    }
+    i <- unique(unlist(i))
+    add(name, "flow", flows$from[i], flows$to[i], term = flows$term[i])
+    TRUE
+  }
+  for (name in names(dat$counters)) {
+    if (!add_flows(name, dat$counters[[name]])) {
+      add(name, "other")
+    }
+  }
+  for (name in dat$output) {
+    terms <- additive_terms(odin_equation_rhs(dat, name))
+    if (all(vapply(terms, function(x) x$sign > 0, TRUE)) &&
+        add_flows(name, vapply(terms, function(x) deparse_str(x$expr), ""))) {
+      next
+    }
+    ## in proportion to the compartments in its numerator
+    comps <- unique(unlist(lapply(terms, function(x) {
+      num <- unlist(lapply(product_parts(x$expr)$num, all.names))
+      intersect(dat$variables, num)
+    })))
+    if (length(comps) > 0) {
+      add(name, "compartment", compartment = comps)
+    } else {
+      add(name, "other")
+    }
+  }
+  if (length(rows) == 0) {
+    return(data.frame(name = character(), kind = character(),
+                      from = character(), to = character(),
+                      term = character(), compartment = character()))
+  }
+  ret <- do.call(rbind, rows)
+  rownames(ret) <- NULL
+  ret
 }
 
 

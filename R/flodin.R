@@ -82,6 +82,14 @@
 ##'   each moving a proportion `1 - exp(-rate * dt)` of its compartment
 ##'   per time step.
 ##'
+##' @param outputs Whether to draw the model's outputs (see
+##'   [flodin_outputs()]): each output that measures a flow (e.g.
+##'   incidence) or a compartment (e.g. prevalence) is drawn as a dashed
+##'   line from it to a label. Outputs that are neither, or that measure
+##'   a flow between strata, are listed in a message and not drawn.
+##'   Variables that only count a flow are never drawn as compartments,
+##'   whatever this is set to.
+##'
 ##' @param r,xgap,ygap The node radius and the horizontal and vertical
 ##'   gaps between nodes, written into the generated code. By default
 ##'   (`xgap = NULL`) the horizontal gap is 0.35, widened if needed so
@@ -110,6 +118,7 @@ flodin <- function(expr, input_type = NULL, name = "model_flodia",
                    group_outflows = TRUE, colour_infectious = TRUE,
                    time_note = TRUE,
                    strata_layout = c("auto", "stack", "side"),
+                   outputs = FALSE,
                    r = 0.1, xgap = NULL, ygap = 0.25) {
   call <- environment()
   labels <- match.arg(labels)
@@ -127,13 +136,14 @@ flodin <- function(expr, input_type = NULL, name = "model_flodia",
   infectious <- if (colour_infectious) rate_compartments(dat, flows)
   ## rates that change over time are labelled as such, e.g. beta(t)
   vary <- time_varying(dat)
+  shown <- if (outputs) shown_outputs(dat, flows, labels)
   flows$rate <- vapply(flows$rate, mark_time_varying, "", vary,
                        USE.NAMES = FALSE)
   if (is.null(xgap)) {
     width_at <- function(xgap) {
       code <- flodia_code(dat$variables, flows, dims, common, infectious,
                           note, name, labels, r, xgap, ygap, strata_layout,
-                          strata_direction(dat))
+                          strata_direction(dat), shown)
       z <- flodia::flodia_null(flodin_function(code))
       z$x1 - z$x0
     }
@@ -141,7 +151,16 @@ flodin <- function(expr, input_type = NULL, name = "model_flodia",
   }
   code <- flodia_code(dat$variables, flows, dims, common, infectious, note,
                       name, labels, r, xgap, ygap, strata_layout,
-                      strata_direction(dat))
+                      strata_direction(dat), shown)
+  if (!is.null(shown) && length(attr(code, "undrawn")) > 0) {
+    shown$undrawn <- c(shown$undrawn, attr(code, "undrawn"))
+  }
+  if (!is.null(shown) && length(shown$undrawn) > 0) {
+    cli::cli_inform(c(
+      "Not drawing output{?s} {.val {unique(shown$undrawn)}}",
+      i = "See {.fn flodin_outputs} for what each output measures"))
+  }
+  attr(code, "undrawn") <- NULL
   structure(code, class = "flodin_code")
 }
 
@@ -213,9 +232,23 @@ common_outflows <- function(variables, flows) {
 }
 
 
+## The outputs to draw: those measuring a flow or compartment, with the
+## label each is drawn with; the others are `undrawn`
+shown_outputs <- function(dat, flows, labels) {
+  out <- model_outputs(dat, flows)
+  drawn <- out[out$kind != "other", ]
+  names <- unique(drawn$name)
+  dims <- odin_compartment_dims(dat, names)
+  list(outputs = drawn,
+       labels = vapply(names, function(v) node_label(v, dims[[v]]), ""),
+       undrawn = unique(out$name[out$kind == "other"]))
+}
+
+
 flodia_code <- function(variables, flows, dims, common, infectious, note,
                         name, labels, r, xgap, ygap,
-                        strata_layout = "auto", direction = "forward") {
+                        strata_layout = "auto", direction = "forward",
+                        shown = NULL) {
   rates <- rate_registry(labels)
   label <- rates$label
   shared <- is.na(flows$to) & flows$rate %in% common
@@ -252,9 +285,23 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
   }
   stacked <- strata_layout == "stack"
   side <- strata_layout == "side"
+  ## outputs of a flow shared by every compartment hang from its single
+  ## arrow out of the box
+  outputs <- shown$outputs
+  on_shared <- character()
+  if (!is.null(outputs) && nrow(outputs) > 0) {
+    is_shared <- outputs$kind == "flow" & is.na(outputs$to) &
+      outputs$term %in% flows$term[shared]
+    on_shared <- unique(outputs$name[is_shared])
+    on_shared <- on_shared[vapply(on_shared, function(n) {
+      all(is_shared[outputs$name == n])
+    }, TRUE)]
+    outputs <- outputs[!(outputs$name %in% on_shared), ]
+  }
   drawn <- flodia_body(variables, flows[!shared & !(linked & self), ], dims,
                        infectious, label, inflows_outside,
-                       if (linked) flows[self & !shared_between, ], side)
+                       if (linked) flows[self & !shared_between, ], side,
+                       outputs)
   body <- drawn$body
 
   header <- c(
@@ -265,7 +312,13 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
     "")
   header <- c(
     header,
-    labels_code(variables, dims, strata_texts(dims, strata_layout)),
+    labels_code(variables, dims, strata_texts(dims, strata_layout),
+                shown$labels),
+    if (length(shown$labels) > 0) {
+      c("  # a point on a flow, to hang an output from",
+        "  at <- function(x, y) list(x0 = x, x1 = x, y0 = y, y1 = y)",
+        "")
+    },
     "@rates@",
     if (length(infectious) > 0) {
       c("  # colours: change a category, or a single compartment; compartments",
@@ -295,7 +348,8 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
 
   if (is.null(strata) && length(common) == 0) {
     out <- c(header, indent(body), note_code, "", "  extent", "}")
-    return(with_spacing(out, rates$code()))
+    return(structure(with_spacing(out, rates$code()),
+                     undrawn = drawn$undrawn))
   }
 
   ## Draw the model inside a box: when every compartment is stratified
@@ -388,7 +442,8 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
                            collapse = ", ")),
              sprintf("  extent$y1 <- max(%s)",
                      paste(c("extent$y1", sub(" <- .*", "$y1", drawn$outside)),
-                           collapse = ", ")))
+                           collapse = ", ")),
+             paste0("  ", drawn$outside_outputs))
   }
   if (length(common) > 0) {
     out <- c(out,
@@ -403,9 +458,45 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
                        label(paste(common, collapse = " + "), "out_all"))
              },
              "  extent$x1 <- out_all$x1")
+    for (n in on_shared) {
+      o <- output_code(paste0("output_", n), "out_all$x", "out_all$y",
+                       "down", sprintf("labels$%s", n))
+      out <- c(out, "", "  # an output of the flow out of every compartment",
+               paste0("  ", o$code),
+               sprintf("  extent$y0 <- min(extent$y0, %s)", o$extent))
+    }
   }
   out <- c(out, note_code, "", "  extent", "}")
-  with_spacing(out, rates$code())
+  structure(with_spacing(out, rates$code()), undrawn = drawn$undrawn)
+}
+
+
+## A dashed line, from a point (x, y) on a flow, to an output's label,
+## and where it reaches to, for the diagram's extent
+output_code <- function(id, x, y, dir, label) {
+  at <- sprintf("at(%s, %s)", x, y)
+  switch(
+    dir,
+    down = list(
+      code = c(
+        sprintf("%s <- flowy(from = %s, length = -ygap / 2, arr_lty = 2, arr_width = 0)", id, at),
+        sprintf("text(%s$x, %s$y0 - lgap, %s, adj = c(0.5, 1), cex = 0.8)", id, id, label)),
+      extent = sprintf("%s$y0 - lgap - lab_h", id), side = "y0"),
+    up = list(
+      code = c(
+        sprintf("%s <- flowy(from = %s, length = ygap / 2, arr_lty = 2, arr_width = 0)", id, at),
+        sprintf("text(%s$x, %s$y1 + lgap, %s, adj = c(0.5, 0), cex = 0.8)", id, id, label)),
+      extent = sprintf("%s$y1 + lgap + lab_h", id), side = "y1"),
+    left = list(
+      code = c(
+        sprintf("%s <- flowx(from = %s, length = -xgap / 3, arr_lty = 2, arr_width = 0)", id, at),
+        sprintf("text(%s$x0 - lgap, %s$y, %s, adj = c(1, 0.5), cex = 0.8)", id, id, label)),
+      extent = sprintf("%s$x0 - lgap", id), side = "x0"),
+    right = list(
+      code = c(
+        sprintf("%s <- flowx(from = %s, length = xgap / 3, arr_lty = 2, arr_width = 0)", id, at),
+        sprintf("text(%s$x1 + lgap, %s$y, %s, adj = c(0, 0.5), cex = 0.8)", id, id, label)),
+      extent = sprintf("%s$x1 + lgap", id), side = "x1"))
 }
 
 
@@ -646,13 +737,14 @@ rate_registry <- function(labels) {
 reserved_names <- c(
   "r", "xgap", "ygap", "lgap", "pad", "lab_h", "labels", "rates",
   "palette", "col", "extent", "g", "d", "h", "gap", "lab_x", "layer",
-  "layer1", "stratum", "compartments", "strata", "between_all", "out_all")
+  "layer1", "stratum", "compartments", "strata", "between_all", "out_all",
+  "at")
 
 
 check_compartment_names <- function(variables, call = NULL) {
   bad <- variables[variables %in% reserved_names |
                      grepl("^(g|loop|loop_under)[0-9]+$", variables) |
-                     grepl("^(in|out|between)_", variables)]
+                     grepl("^(in|out|between|output|flow|fork)_", variables)]
   if (length(bad) > 0) {
     cli::cli_abort(
       c("{cli::qty(length(bad))}Compartment name{?s} {.val {bad}} {?is/are} used by the generated
@@ -710,10 +802,12 @@ side_strata_labels <- function(dims) {
 
 
 ## The compartment labels, set at the top of the generated code
-labels_code <- function(variables, dims, strata_texts) {
+labels_code <- function(variables, dims, strata_texts,
+                        outputs = character()) {
   entries <- c(
     sprintf("%s = %s", variables,
             vapply(variables, function(v) node_label(v, dims[[v]]), "")),
+    if (length(outputs) > 0) sprintf("%s = %s", names(outputs), outputs),
     if (length(strata_texts) > 0) {
       sprintf(".strata = %s", deparse_str(strata_texts))
     })
@@ -756,11 +850,33 @@ indent <- function(x, n = 1) {
 ## box around the model (only if `inflows_outside`)
 flodia_body <- function(variables, flows, dims, infectious, label,
                         inflows_outside = FALSE, between = NULL,
-                        side_by_side = FALSE) {
+                        side_by_side = FALSE, outputs = NULL) {
   lay <- model_layout(variables, flows)
   rank <- lay$rank
   row <- lay$row
   e <- lay$edges
+
+  ## Where each flow an output measures is drawn: a point on it, and
+  ## which way to draw the output's line from there, by "from->to"
+  hang <- list()
+  flow_outputs <- if (is.null(outputs)) NULL else
+    outputs[outputs$kind == "flow", ]
+  wants <- function(from, to) {
+    !is.null(flow_outputs) &&
+      any(flow_outputs$from %in% from & flow_outputs$to %in% to)
+  }
+  named <- function(obj, from, to) {
+    if (wants(from, to)) paste0(obj, " <- ") else ""
+  }
+  ## a horizontal flow from x = a to b at y, or a vertical one at (a, y)
+  ## if b is NULL; a line up from a horizontal flow leaves a quarter of
+  ## the way along, clear of the flow's label above its middle
+  add_hang <- function(from, to, a, b, y, dir, where = "body") {
+    x <- if (is.null(b)) a else if (dir == "up")
+      sprintf("%s + (%s - %s) / 4", a, b, a) else sprintf("(%s + %s) / 2", a, b)
+    hang[[paste(from, to, sep = "->")]] <<- list(x = x, y = y, dir = dir,
+                                                where = where)
+  }
 
   out <- "# compartments"
   for (v in variables[order(rank)]) {
@@ -795,9 +911,18 @@ flodia_body <- function(variables, flows, dims, infectious, label,
     } else {
       labs <- c("NULL", label(e$rate[k], paste0(f, "_", e$to[k])))
     }
+    obj <- paste0("fork_", f)
     out <- c(out, sprintf(
-      "forkx(%s, to0 = %s, to1 = %s, label_from = %s, label_to0 = %s, label_to1 = %s)",
-      f, e$to[[k[[1]]]], e$to[[k[[2]]]], labs[[1]], labs[[2]], labs[[3]]))
+      "%sforkx(%s, to0 = %s, to1 = %s, label_from = %s, label_to0 = %s, label_to1 = %s)",
+      named(obj, f, e$to[k]), f, e$to[[k[[1]]]], e$to[[k[[2]]]], labs[[1]],
+      labs[[2]], labs[[3]]))
+    ## the branches leave the trunk vertically and arrive horizontally
+    add_hang(f, e$to[[k[[1]]]], sprintf("%s$turn0$x", obj),
+             sprintf("%s$to0$x0", obj), sprintf("%s$turn0$y", obj), "down")
+    add_hang(f, e$to[[k[[2]]]], sprintf("%s$turn1$x", obj),
+             sprintf("%s$to1$x0", obj), sprintf("%s$turn1$y", obj), "up")
+    add_hang(f, "split", sprintf("%s$from$x1", obj), sprintf("%s$split$x", obj),
+             sprintf("%s$split$y", obj), "down")
     done[k] <- TRUE
   }
 
@@ -837,14 +962,29 @@ flodia_body <- function(variables, flows, dims, infectious, label,
       loops[[length(loops) + 1]] <- list(
         name = v, from = f, to = t, label = lab, under = under, k = k)
     } else if (row[[f]] == row[[t]] && rank[[t]] - rank[[f]] == 1) {
-      out <- c(out, sprintf("flowx(%s, %s, label = %s)", f, t, lab))
+      obj <- paste0("flow_", f, "_", t)
+      out <- c(out, sprintf("%sflowx(%s, %s, label = %s)", named(obj, f, t),
+                            f, t, lab))
+      add_hang(f, t, sprintf("%s$x0", obj), sprintf("%s$x1", obj),
+               sprintf("%s$y", obj), if (row[[f]] > 0) "up" else "down")
     } else if (row[[f]] == 0) {
-      out <- c(out, sprintf("bendx(%s, %s, label_to = %s)", f, t, lab))
+      ## along the main row, then up or down into `t`
+      obj <- paste0("flow_", f, "_", t)
+      out <- c(out, sprintf("%sbendx(%s, %s, label_to = %s)",
+                            named(obj, f, t), f, t, lab))
+      add_hang(f, t, sprintf("%s$from$x1", obj), sprintf("%s$turn$x", obj),
+               sprintf("%s$turn$y", obj),
+               if (row[[t]] > row[[f]]) "down" else "up")
     } else {
+      ## up or down to `t`'s row, then along it into `t`
+      obj <- paste0("flow_", f, "_", t)
       side <- sign(row[[f]] - row[[t]])
       out <- c(out, sprintf(
-        "bendy(%s, %s, label_to = %s, pos_to = %s, label_to_gap = %s)",
-        f, t, lab, 0.5 + 0.25 * side, if (side > 0) "lgap" else "-lgap"))
+        "%sbendy(%s, %s, label_to = %s, pos_to = %s, label_to_gap = %s)",
+        named(obj, f, t), f, t, lab, 0.5 + 0.25 * side,
+        if (side > 0) "lgap" else "-lgap"))
+      add_hang(f, t, sprintf("%s$turn$x", obj), sprintf("%s$to$x0", obj),
+               sprintf("%s$turn$y", obj), if (side > 0) "down" else "up")
     }
   }
 
@@ -868,6 +1008,18 @@ flodia_body <- function(variables, flows, dims, infectious, label,
   ## of a stack
   for (v in unique(between$from)) {
     if (!side_by_side) add_attach(paste0("between_", v), v, "bottom", 0.5)
+  }
+  ## outputs of a compartment hang from its side away from the main row
+  comp_outputs <- if (is.null(outputs)) NULL else
+    outputs[outputs$kind == "compartment", ]
+  comp_ids <- character()
+  for (i in seq_len(NROW(comp_outputs))) {
+    n <- comp_outputs$name[[i]]
+    v <- comp_outputs$compartment[[i]]
+    id <- if (sum(comp_outputs$name == n) > 1) paste0("output_", n, "_", v) else
+      paste0("output_", n)
+    comp_ids[[i]] <- id
+    add_attach(id, v, if (row[[v]] > 0) "top" else "bottom", 0.75)
   }
   pos <- attachment_positions(do.call(rbind, attach))
   ## compartments with nothing drawn below them, so a flow to the next
@@ -896,7 +1048,13 @@ flodia_body <- function(variables, flows, dims, infectious, label,
       "%s <- turny(%s, mid_y = %s, %s, label = %s, pos_from = %s, pos_to = %s%s)",
       l$name, l$from, mid, l$to, l$label,
       pos[[paste0(l$name, "_from")]], pos[[paste0(l$name, "_to")]], gap))
+    ## from the middle of the loop's far side
+    add_hang(l$from, l$to, sprintf("%s$turn1$x", l$name),
+             sprintf("%s$turn2$x", l$name), sprintf("%s$turn1$y", l$name),
+             if (l$under) "down" else "up")
   }
+  ## a vertical flow's output goes the other side from its label
+  across <- function(pos) if (outer_gap(pos) == "lgap") "left" else "right"
 
   if (nrow(ins) + nrow(outs) > 0) {
     out <- c(out, "", "# inflows and outflows")
@@ -911,17 +1069,23 @@ flodia_body <- function(variables, flows, dims, infectious, label,
         outside <- c(outside, sprintf(
           "%s <- flowx(to = g$%s, length = g$%s$x0 - g$x0 + xgap, label = %s, label_x = g$x0 - xgap / 2)",
           id, v, v, lab))
+        add_hang(NA, v, sprintf("%s$x0", id), sprintf("%s$x1", id),
+                 sprintf("%s$y", id), "down", "outside")
       } else {
         ## from ygap above the box, through its top edge
         outside <- c(outside, sprintf(
           "%s <- flowy(to = g$%s, length = -(g$y1 - g$%s$y1 + ygap), label = %s, pos = %s, label_gap = %s, label_y = g$y1 + ygap / 2)",
           id, v, v, lab, pos[[id]], outer_gap(pos[[id]])))
+        add_hang(NA, v, sprintf("%s$x", id), NULL, sprintf("%s$y", id),
+                 across(pos[[id]]), "outside")
       }
     } else {
       out <- c(out, sprintf(
         "%s <- flowy(to = %s, length = -ygap, label = %s, pos = %s, label_gap = %s)",
         id, v, lab, pos[[id]], outer_gap(pos[[id]])))
       extent <- c(extent, sprintf("%s$y1", id))
+      add_hang(NA, v, sprintf("%s$x", id), NULL, sprintf("%s$y", id),
+               across(pos[[id]]))
     }
   }
   for (v in unique(outs$from)) {
@@ -933,6 +1097,66 @@ flodia_body <- function(variables, flows, dims, infectious, label,
       label(paste(outs$rate[outs$from == v], collapse = " + "), id),
       pos[[id]], outer_gap(pos[[id]])))
     extent <- c(extent, sprintf("%s$%s", id, if (up) "y1" else "y0"))
+    add_hang(v, NA, sprintf("%s$x", id), NULL, sprintf("%s$y", id),
+             across(pos[[id]]))
+  }
+
+  ## outputs, as dashed lines from the flow or compartment they measure
+  extent_x0 <- character()
+  extent_x1 <- character()
+  outside_outputs <- character()
+  undrawn <- character()
+  output_lines <- character()
+  add_output <- function(o, where = "body") {
+    if (where == "outside") {
+      outside_outputs <<- c(outside_outputs, o$code, sprintf(
+        "extent$%s <- %s(extent$%s, %s)", o$side,
+        if (o$side %in% c("x0", "y0")) "min" else "max", o$side, o$extent))
+      return()
+    }
+    output_lines <<- c(output_lines, o$code)
+    switch(o$side,
+           x0 = extent_x0 <<- c(extent_x0, o$extent),
+           x1 = extent_x1 <<- c(extent_x1, o$extent),
+           extent <<- c(extent, o$extent))
+  }
+  for (n in unique(flow_outputs$name)) {
+    rows <- flow_outputs[flow_outputs$name == n, ]
+    keys <- paste(rows$from, rows$to, sep = "->")
+    ## both branches of a fork: the trunk
+    if (nrow(rows) == 2 && length(unique(rows$from)) == 1 &&
+        !is.null(hang[[paste(rows$from[[1]], "split", sep = "->")]]) &&
+        all(keys %in% names(hang))) {
+      keys <- paste(rows$from[[1]], "split", sep = "->")
+    }
+    keys <- unique(keys)
+    if (!all(keys %in% names(hang))) {
+      undrawn <- c(undrawn, n)
+      next
+    }
+    for (k in keys) {
+      h <- hang[[k]]
+      id <- if (length(keys) > 1)
+        paste0("output_", n, "_", gsub("->", "_", sub("^NA->|->NA$", "", k)))
+        else paste0("output_", n)
+      add_output(output_code(id, h$x, h$y, h$dir, sprintf("labels$%s", n)),
+                 h$where)
+    }
+  }
+  for (i in seq_len(NROW(comp_outputs))) {
+    id <- comp_ids[[i]]
+    v <- comp_outputs$compartment[[i]]
+    up <- row[[v]] > 0
+    o <- output_code(id, "", "", if (up) "up" else "down",
+                     sprintf("labels$%s", comp_outputs$name[[i]]))
+    ## from the compartment itself, rather than a point on a flow
+    o$code[[1]] <- sprintf(
+      "%s <- flowy(from = %s, length = %sygap / 2, pos = %s, arr_lty = 2, arr_width = 0)",
+      id, v, if (up) "" else "-", pos[[id]])
+    add_output(o)
+  }
+  if (length(output_lines) > 0) {
+    out <- c(out, "", "# outputs, as dashed lines", output_lines)
   }
 
   y0 <- c(sprintf("%s$y0", variables), grep("$y0", extent, value = TRUE, fixed = TRUE))
@@ -959,8 +1183,10 @@ flodia_body <- function(variables, flows, dims, infectious, label,
   body <- c(out,
     "",
     "extent <- list(",
-    sprintf("  x0 = %s,", min_of(variables, "x0")),
-    sprintf("  x1 = %s,", max_of(variables, "x1")),
+    sprintf("  x0 = min(%s),", paste(c(sprintf("%s$x0", variables), extent_x0),
+                                     collapse = ", ")),
+    sprintf("  x1 = max(%s),", paste(c(sprintf("%s$x1", variables), extent_x1),
+                                     collapse = ", ")),
     sprintf("  y0 = min(%s),", paste(y0, collapse = ", ")),
     sprintf("  y1 = max(%s)%s", paste(y1, collapse = ", "), last))
   if (length(targets) > 0) {
@@ -968,7 +1194,8 @@ flodia_body <- function(variables, flows, dims, infectious, label,
                             c(rep(",", length(targets) - 1), ")")))
   }
   list(body = body, outside = outside, between = between_code,
-       clear_below = clear_below)
+       clear_below = clear_below, outside_outputs = outside_outputs,
+       undrawn = undrawn)
 }
 
 
