@@ -43,6 +43,10 @@ subtracted terms:
 flow between them;
 \item a term that is only subtracted is an outflow (e.g. death), and one
 that is only added is an inflow (e.g. birth);
+\item an outflow written with its rates grouped, \code{-(sigma + mu) * E}, is
+multiplied out (\code{-sigma * E - mu * E}) when that lets part of it
+pair with an inflow (\code{sigma * E}), so it is found as it would be if
+the terms had been written separately;
 \item an outflow that is shared between several compartments is a split,
 recognised either because each inflow is the outflow multiplied by
 a fraction (\code{-sigma * E} into \code{p * sigma * E} and

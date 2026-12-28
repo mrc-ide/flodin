@@ -224,3 +224,130 @@ test_that("binomial draws from what is left of a compartment count", {
   expect_false(is_draw_from(quote(S + I), "S"))
   expect_false(is_draw_from(quote(n_S), "S"))
 })
+
+
+test_that("outflows with grouped rates pair with their inflows (#4)", {
+  separate <- flows_of(quote({
+    deriv(S) <- -beta * S * I / N
+    deriv(E) <- beta * S * I / N - sigma * E - mu * E
+    deriv(I) <- sigma * E - gamma * I - mu * I
+    deriv(R) <- gamma * I - mu * R
+    initial(S) <- N - 1
+    initial(E) <- 0
+    initial(I) <- 1
+    initial(R) <- 0
+    N <- parameter(1000)
+    beta <- parameter()
+    sigma <- parameter()
+    gamma <- parameter()
+    mu <- parameter()
+  }))
+  grouped <- flows_of(quote({
+    deriv(S) <- -beta * S * I / N
+    deriv(E) <- beta * S * I / N - (sigma + mu) * E
+    deriv(I) <- sigma * E - (gamma + mu) * I
+    deriv(R) <- gamma * I - mu * R
+    initial(S) <- N - 1
+    initial(E) <- 0
+    initial(I) <- 1
+    initial(R) <- 0
+    N <- parameter(1000)
+    beta <- parameter()
+    sigma <- parameter()
+    gamma <- parameter()
+    mu <- parameter()
+  }))
+  expect_equal(grouped, separate)
+  expect_equal(grouped$rate[grouped$from == "E" & grouped$to %in% "I"],
+               "sigma")
+  expect_equal(grouped$rate[grouped$from == "E" & is.na(grouped$to)], "mu")
+})
+
+
+test_that("grouped rates pair however the product is ordered", {
+  f <- flows_of(quote({
+    deriv(S) <- -lambda * S
+    deriv(I) <- lambda * S - I * (gamma + delta + mu)
+    deriv(R) <- gamma * I
+    initial(S) <- 100
+    initial(I) <- 1
+    initial(R) <- 0
+    lambda <- parameter()
+    gamma <- parameter()
+    delta <- parameter()
+    mu <- parameter()
+  }))
+  expect_equal(f$from, c("I", "I", "I", "S"))
+  expect_equal(f$to, c("R", NA, NA, "I"))
+  expect_equal(f$rate, c("gamma", "delta", "mu", "lambda"))
+})
+
+
+test_that("an outflow with grouped rates can feed a split", {
+  f <- flows_of(quote({
+    deriv(S) <- -beta * S * (D + A) / N
+    deriv(E) <- beta * S * (D + A) / N - (sigma + mu) * E
+    deriv(D) <- p * sigma * E - (gamma + mu) * D
+    deriv(A) <- (1 - p) * sigma * E - (gamma + mu) * A
+    deriv(R) <- gamma * D + gamma * A - mu * R
+    initial(S) <- N
+    initial(E) <- 0
+    initial(D) <- 1
+    initial(A) <- 0
+    initial(R) <- 0
+    N <- parameter()
+    beta <- parameter()
+    sigma <- parameter()
+    p <- parameter()
+    gamma <- parameter()
+    mu <- parameter()
+  }))
+  split <- f[!is.na(f$frac), ]
+  expect_equal(split$to, c("A", "D"))
+  expect_equal(split$rate, c("sigma", "sigma"))
+  expect_equal(split$frac, c("1 - p", "p"))
+  expect_equal(f$rate[f$from %in% "E" & is.na(f$to)], "mu")
+  expect_equal(f$rate[f$from %in% c("D", "A") & f$to %in% "R"],
+               c("gamma", "gamma"))
+})
+
+
+test_that("grouped rates are kept when the term pairs as written", {
+  f <- flows_of(quote({
+    deriv(S) <- -(a + b) * S
+    deriv(I) <- (a + b) * S - (gamma + mu) * I
+    initial(S) <- 1
+    initial(I) <- 0
+    a <- parameter()
+    b <- parameter()
+    gamma <- parameter()
+    mu <- parameter()
+  }))
+  expect_equal(f$from, c("I", "S"))
+  expect_equal(f$to, c(NA, "I"))
+  ## nothing pairs with gamma * I or mu * I, so the outflow stays as written
+  expect_equal(f$rate, c("gamma + mu", "a + b"))
+})
+
+
+test_that("grouped rates pair across strata (ageing)", {
+  f <- flows_of(quote({
+    deriv(S[1]) <- -lambda * S[1] - (alpha + mu) * S[1]
+    deriv(S[2:n_age]) <- -lambda * S[i] + alpha * S[i - 1] - (alpha + mu) * S[i]
+    deriv(I[]) <- lambda * S[i] - (gamma + mu) * I[i]
+    deriv(R[]) <- gamma * I[i] - mu * R[i]
+    initial(S[]) <- 100
+    initial(I[]) <- 1
+    initial(R[]) <- 0
+    lambda <- beta * sum(I) / N
+    N <- parameter()
+    beta <- parameter()
+    gamma <- parameter()
+    alpha <- parameter()
+    mu <- parameter()
+    n_age <- parameter()
+    dim(S, I, R) <- n_age
+  }))
+  expect_equal(f$rate[f$from %in% "S" & f$to %in% "S"], "alpha")
+  expect_equal(f$rate[f$from %in% "I" & f$to %in% "R"], "gamma")
+})

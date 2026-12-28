@@ -607,3 +607,21 @@ test_that("the box leaves room for the label of a loop", {
   code <- eval(bquote(flodin(.(seadrs_ode))))
   expect_match(code, "loop1$y1 + 2 * lgap", fixed = TRUE)
 })
+
+
+test_that("grouped and separate outflow rates draw the same diagram (#4)", {
+  model <- function(e, i) {
+    c("deriv(S) <- -beta * S * I / N", e, i, "deriv(R) <- gamma * I - mu * R",
+      "initial(S) <- N - 1", "initial(E) <- 0", "initial(I) <- 1",
+      "initial(R) <- 0", "N <- parameter(1000)", "beta <- parameter()",
+      "sigma <- parameter()", "gamma <- parameter()", "mu <- parameter()")
+  }
+  grouped <- flodin(model("deriv(E) <- beta * S * I / N - (sigma + mu) * E",
+                          "deriv(I) <- sigma * E - (gamma + mu) * I"),
+                    input_type = "text", xgap = 0.35)
+  separate <- flodin(model("deriv(E) <- beta * S * I / N - sigma * E - mu * E",
+                           "deriv(I) <- sigma * E - gamma * I - mu * I"),
+                     input_type = "text", xgap = 0.35)
+  expect_equal(grouped, separate)
+  expect_match(grouped, "flowx(E, I, label = expression(sigma))", fixed = TRUE)
+})
