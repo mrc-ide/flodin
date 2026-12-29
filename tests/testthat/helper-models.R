@@ -325,21 +325,61 @@ outputs_spread <- quote({
 })
 
 
-## Only S and R age, so ageing is drawn from each rather than shared
-ageing_some <- quote({
-  deriv(S[1]) <- -lambda * S[1] - alpha * S[1]
-  deriv(S[2:n_age]) <- -lambda * S[i] + alpha * S[i - 1] - alpha * S[i]
-  deriv(I[]) <- lambda * S[i] - gamma * I[i]
-  deriv(R[1]) <- gamma * I[1] - alpha * R[1]
-  deriv(R[2:n_age]) <- gamma * I[i] + alpha * R[i - 1] - alpha * R[i]
-  initial(S[]) <- 100
+## Vaccination moves people without symptoms (S, E and R) to the
+## vaccinated stratum, so it is drawn from each of those rather than
+## shared by all
+vaccinating_some <- quote({
+  deriv(S[1]) <- -lambda[1] * S[1] - nu * S[1]
+  deriv(S[2]) <- -lambda[2] * S[2] + nu * S[1]
+  deriv(E[1]) <- lambda[1] * S[1] - sigma * E[1] - nu * E[1]
+  deriv(E[2]) <- lambda[2] * S[2] - sigma * E[2] + nu * E[1]
+  deriv(I[]) <- sigma * E[i] - gamma * I[i]
+  deriv(R[1]) <- gamma * I[1] - nu * R[1]
+  deriv(R[2]) <- gamma * I[2] + nu * R[1]
+  initial(S[]) <- 999
+  initial(E[]) <- 0
   initial(I[]) <- 1
   initial(R[]) <- 0
-  lambda <- beta * sum(I) / N
-  N <- parameter()
-  beta <- parameter()
-  gamma <- parameter()
-  alpha <- parameter()
-  n_age <- parameter()
-  dim(S, I, R) <- n_age
+  lambda[] <- beta * (1 - eff[i]) * sum(I) / N
+  eff <- parameter()
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+  nu <- parameter(0.01)
+  dim(S, E, I, R, lambda, eff) <- 2
+})
+
+
+
+## sirs_vaccine_greek in continuous time
+sirs_vaccine <- quote({
+  deriv(S) <- -lambda * S - nu * S + omega * R + delta * V
+  deriv(I) <- lambda * S - gamma * I
+  deriv(R) <- gamma * I - omega * R
+  deriv(V) <- nu * S - delta * V
+  initial(S) <- 990
+  initial(I) <- 10
+  initial(R) <- 0
+  initial(V) <- 0
+  lambda <- beta * I / 1000
+  beta <- parameter(0.4)
+  gamma <- parameter(0.1)
+  nu <- parameter(0.01)
+  omega <- parameter(0.005)
+  delta <- parameter(0.002)
+})
+
+## Vaccination straight from S to R, past I on the main row
+sir_vaccine_direct <- quote({
+  deriv(S) <- -beta * S * I / N - nu * S
+  deriv(I) <- beta * S * I / N - gamma * I
+  deriv(R) <- gamma * I + nu * S
+  initial(S) <- 999
+  initial(I) <- 1
+  initial(R) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  gamma <- parameter(0.1)
+  nu <- parameter(0.01)
 })

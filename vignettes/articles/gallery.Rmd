@@ -31,29 +31,21 @@ draw_png <- function(code, suffix, px_per_unit = 450) {
           round(width * 96 / 200))
 }
 
-## A model's diagram across and down the page, and the code generated
-## for it, as tabs
+## A model's diagram, and the code generated for it, as tabs
 gallery <- function(model, ...) {
-  name <- substitute(model)
-  call_across <- as.call(c(quote(flodin), name, list(...)))
-  call_down <- as.call(c(quote(flodin), name, list(...),
-                         orientation = "vertical"))
-  across <- eval(call_across)
-  down <- eval(call_down)
-  shown <- function(call) sprintf("```r\n%s\n```\n\n", deparse1(call))
-  cat("\n\n### Across the page\n\n", shown(call_across),
-      draw_png(across, "across"),
-      "\n\n### Down the page\n\n", shown(call_down),
-      draw_png(down, "down"),
-      "\n\n### Generated code\n\n", shown(call_across),
-      "```r\n", across, "\n```\n\n", sep = "")
+  call <- as.call(c(quote(flodin), substitute(model), list(...)))
+  code <- eval(call)
+  shown <- sprintf("```r\n%s\n```\n\n", deparse1(call))
+  cat("\n\n### Diagram\n\n", shown, draw_png(code, "diagram"),
+      "\n\n### Generated code\n\n", shown,
+      "```r\n", code, "\n```\n\n", sep = "")
 }
 ```
 
-Diagrams flodin draws for the models it is tested against, each across the
-page (the default) and down it (`orientation = "vertical"`), with the code
-flodin generates. See [Drawing an SEIR model](seir.html) for a walk through the features
-these show.
+The different structures flodin draws, from the models it is tested
+against, each with the code flodin generates for it. See
+[Drawing an SEIR model](seir.html) for a walk through flodin's features,
+including drawing down the page and models in discrete time.
 
 ```{r}
 library(flodin)
@@ -142,67 +134,22 @@ seadrs_ode <- quote({
 gallery(seadrs_ode)
 ```
 
-## The same model in discrete time {.tabset}
-
-Flows drawn from Binomials are labelled with their rates, with a note
-explaining how a rate relates to the time step. The split is read from
-`n_ED <- Binomial(n_E, p)` and `n_EA <- n_E - n_ED`.
-
-```{r}
-seadrs_discrete <- quote({
-  update(S) <- S - n_SE + n_RS
-  update(E) <- E + n_SE - n_E
-  update(D) <- D + n_ED - n_DR
-  update(A) <- A + n_EA - n_AR
-  update(R) <- R + n_DR + n_AR - n_RS
-  initial(S) <- 1000
-  initial(E) <- 0
-  initial(D) <- 1
-  initial(A) <- 0
-  initial(R) <- 0
-  p_SE <- 1 - exp(-beta * (D + A) / 1000 * dt)
-  n_SE <- Binomial(S, p_SE)
-  n_E <- Binomial(E, 1 - exp(-sigma * dt))
-  n_ED <- Binomial(n_E, p)
-  n_EA <- n_E - n_ED
-  n_DR <- Binomial(D, 1 - exp(-gD * dt))
-  n_AR <- Binomial(A, 1 - exp(-gA * dt))
-  n_RS <- Binomial(R, 1 - exp(-omega * dt))
-  beta <- parameter()
-  sigma <- parameter()
-  p <- parameter()
-  gD <- parameter()
-  gA <- parameter()
-  omega <- parameter()
-})
-```
-
-```{r, echo = FALSE, results = "asis"}
-gallery(seadrs_discrete)
-```
-
 ## SIRS with vaccination {.tabset}
 
-Infection and vaccination competing for those leaving S, drawn as a fork
-from one Binomial draw; immunity from both wanes back to S.
+Infection and vaccination compete for those leaving S, drawn as a split;
+immunity from both wanes back to S, round the outside of the diagram.
 
 ```{r}
-sirs_vaccine_greek <- quote({
-  update(S) <- S - n_SI - n_SV + n_RS + n_VS
-  update(I) <- I + n_SI - n_IR
-  update(R) <- R + n_IR - n_RS
-  update(V) <- V + n_SV - n_VS
+sirs_vaccine <- quote({
+  deriv(S) <- -lambda * S - nu * S + omega * R + delta * V
+  deriv(I) <- lambda * S - gamma * I
+  deriv(R) <- gamma * I - omega * R
+  deriv(V) <- nu * S - delta * V
   initial(S) <- 990
   initial(I) <- 10
   initial(R) <- 0
   initial(V) <- 0
   lambda <- beta * I / 1000
-  n_S <- Binomial(S, 1 - exp(-(lambda + nu) * dt))
-  n_SI <- Binomial(n_S, lambda / (lambda + nu))
-  n_SV <- n_S - n_SI
-  n_IR <- Binomial(I, 1 - exp(-gamma * dt))
-  n_RS <- Binomial(R, 1 - exp(-omega * dt))
-  n_VS <- Binomial(V, 1 - exp(-delta * dt))
   beta <- parameter(0.4)
   gamma <- parameter(0.1)
   nu <- parameter(0.01)
@@ -212,36 +159,31 @@ sirs_vaccine_greek <- quote({
 ```
 
 ```{r, echo = FALSE, results = "asis"}
-gallery(sirs_vaccine_greek)
+gallery(sirs_vaccine)
 ```
 
-## Age-structured SIR in discrete time {.tabset}
+## Vaccination straight to recovered {.tabset}
 
-Array compartments, not linked by flows, drawn once in a box labelled with
-the range of the index.
+Vaccination moves people from S to R past I, so goes round over the top
+rather than through I.
 
 ```{r}
-sir_age <- quote({
-  update(S[]) <- S[i] - n_SI[i]
-  update(I[]) <- I[i] + n_SI[i] - n_IR[i]
-  update(R[]) <- R[i] + n_IR[i]
-  initial(S[]) <- S0[i]
-  initial(I[]) <- I0[i]
-  initial(R[]) <- 0
-  p_SI[] <- 1 - exp(-beta * sum(I) / sum(S0) * dt)
-  n_SI[] <- Binomial(S[i], p_SI[i])
-  n_IR[] <- Binomial(I[i], 1 - exp(-gamma * dt))
-  S0 <- parameter()
-  I0 <- parameter()
-  beta <- parameter()
-  gamma <- parameter()
-  n_age <- parameter()
-  dim(S, I, R, S0, I0, p_SI, n_SI, n_IR) <- n_age
+sir_vaccine_direct <- quote({
+  deriv(S) <- -beta * S * I / N - nu * S
+  deriv(I) <- beta * S * I / N - gamma * I
+  deriv(R) <- gamma * I + nu * S
+  initial(S) <- 999
+  initial(I) <- 1
+  initial(R) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  gamma <- parameter(0.1)
+  nu <- parameter(0.01)
 })
 ```
 
 ```{r, echo = FALSE, results = "asis"}
-gallery(sir_age)
+gallery(sir_vaccine_direct)
 ```
 
 ## Age-structured SEIR with a contact matrix {.tabset}
@@ -274,41 +216,6 @@ seir_age_greek <- quote({
 
 ```{r, echo = FALSE, results = "asis"}
 gallery(seir_age_greek)
-```
-
-## Ageing in discrete time {.tabset}
-
-Every compartment ages at the same rate, so the age groups are drawn as a
-stack, with ageing as arrows into the next layer.
-
-```{r}
-ageing_discrete <- quote({
-  update(S[1]) <- S[1] - n_SI[1] - n_ageS[1]
-  update(S[2:n_age]) <- S[i] - n_SI[i] - n_ageS[i] + n_ageS[i - 1]
-  update(I[1]) <- I[1] + n_SI[1] - n_IR[1] - n_ageI[1]
-  update(I[2:n_age]) <- I[i] + n_SI[i] - n_IR[i] - n_ageI[i] + n_ageI[i - 1]
-  update(R[1]) <- R[1] + n_IR[1] - n_ageR[1]
-  update(R[2:n_age]) <- R[i] + n_IR[i] - n_ageR[i] + n_ageR[i - 1]
-  initial(S[]) <- 100
-  initial(I[]) <- 1
-  initial(R[]) <- 0
-  lambda <- beta * sum(I) / sum(S0)
-  n_SI[] <- Binomial(S[i], 1 - exp(-lambda * dt))
-  n_IR[] <- Binomial(I[i], 1 - exp(-gamma * dt))
-  n_ageS[] <- Binomial(S[i] - n_SI[i], 1 - exp(-alpha * dt))
-  n_ageI[] <- Binomial(I[i] - n_IR[i], 1 - exp(-alpha * dt))
-  n_ageR[] <- Binomial(R[i], 1 - exp(-alpha * dt))
-  S0 <- parameter()
-  beta <- parameter()
-  gamma <- parameter()
-  alpha <- parameter()
-  n_age <- parameter()
-  dim(S, I, R, S0, n_SI, n_IR, n_ageS, n_ageI, n_ageR) <- n_age
-})
-```
-
-```{r, echo = FALSE, results = "asis"}
-gallery(ageing_discrete)
 ```
 
 ## Ageing with births, deaths and a split {.tabset}
@@ -350,33 +257,40 @@ ageing_ode <- quote({
 gallery(ageing_ode)
 ```
 
-## Ageing of only some compartments {.tabset}
+## Vaccination of only some compartments {.tabset}
 
-Only S and R age, so each draws its own arrow between groups: side by side
-across the page, and into the next layer of a stack down it.
+People without symptoms (in S, E and R) are vaccinated, moving to the
+vaccinated stratum; those in I are not. So each of S, E and R has its own
+arrow between strata, rather than one shared by every compartment. The
+vaccine reduces susceptibility, so the force of infection differs by
+stratum.
 
 ```{r}
-ageing_some <- quote({
-  deriv(S[1]) <- -lambda * S[1] - alpha * S[1]
-  deriv(S[2:n_age]) <- -lambda * S[i] + alpha * S[i - 1] - alpha * S[i]
-  deriv(I[]) <- lambda * S[i] - gamma * I[i]
-  deriv(R[1]) <- gamma * I[1] - alpha * R[1]
-  deriv(R[2:n_age]) <- gamma * I[i] + alpha * R[i - 1] - alpha * R[i]
-  initial(S[]) <- 100
+vaccinating_some <- quote({
+  deriv(S[1]) <- -lambda[1] * S[1] - nu * S[1]
+  deriv(S[2]) <- -lambda[2] * S[2] + nu * S[1]
+  deriv(E[1]) <- lambda[1] * S[1] - sigma * E[1] - nu * E[1]
+  deriv(E[2]) <- lambda[2] * S[2] - sigma * E[2] + nu * E[1]
+  deriv(I[]) <- sigma * E[i] - gamma * I[i]
+  deriv(R[1]) <- gamma * I[1] - nu * R[1]
+  deriv(R[2]) <- gamma * I[2] + nu * R[1]
+  initial(S[]) <- 999
+  initial(E[]) <- 0
   initial(I[]) <- 1
   initial(R[]) <- 0
-  lambda <- beta * sum(I) / N
-  N <- parameter()
-  beta <- parameter()
-  gamma <- parameter()
-  alpha <- parameter()
-  n_age <- parameter()
-  dim(S, I, R) <- n_age
+  lambda[] <- beta * (1 - eff[i]) * sum(I) / N
+  eff <- parameter()
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+  nu <- parameter(0.01)
+  dim(S, E, I, R, lambda, eff) <- 2
 })
 ```
 
 ```{r, echo = FALSE, results = "asis"}
-gallery(ageing_some)
+gallery(vaccinating_some)
 ```
 
 ## Outputs {.tabset}
@@ -405,55 +319,10 @@ sir_outputs <- quote({
 gallery(sir_outputs, outputs = TRUE)
 ```
 
-## Counters in discrete time {.tabset}
+## Imports, turns and outputs of several flows {.tabset}
 
-Variables that only count a flow are outputs, not compartments: `prog`
-counts the flow out of E before it splits, so hangs from the trunk of the
-fork; `cases` hangs from one branch and `waned` from the loop.
-
-```{r}
-seadrs_counters <- quote({
-  update(S) <- S - n_SE + n_RS
-  update(E) <- E + n_SE - n_E
-  update(D) <- D + n_ED - n_DR
-  update(A) <- A + n_EA - n_AR
-  update(R) <- R + n_DR + n_AR - n_RS
-  update(inc) <- inc + n_SE
-  update(cases) <- cases + n_ED
-  update(waned) <- waned + n_RS
-  update(prog) <- prog + n_E
-  initial(inc, zero_every = 1) <- 0
-  initial(cases, zero_every = 1) <- 0
-  initial(waned) <- 0
-  initial(prog) <- 0
-  initial(S) <- 990
-  initial(E) <- 0
-  initial(D) <- 10
-  initial(A) <- 0
-  initial(R) <- 0
-  n_SE <- Binomial(S, 1 - exp(-beta * (D + A) / 1000 * dt))
-  n_E <- Binomial(E, 1 - exp(-sigma * dt))
-  n_ED <- Binomial(n_E, p)
-  n_EA <- n_E - n_ED
-  n_DR <- Binomial(D, 1 - exp(-gamma * dt))
-  n_AR <- Binomial(A, 1 - exp(-gamma * dt))
-  n_RS <- Binomial(R, 1 - exp(-omega * dt))
-  beta <- parameter(0.2)
-  sigma <- parameter()
-  p <- parameter()
-  gamma <- parameter(0.1)
-  omega <- parameter()
-})
-```
-
-```{r, echo = FALSE, results = "asis"}
-gallery(seadrs_counters, outputs = TRUE)
-```
-
-## Imports, bends and outputs of several flows {.tabset}
-
-Imports into I come in from outside the chain; vaccination bends off the main
-row into V, which I also flows into. `moves` counts two flows and
+Imports into I come in from outside the chain; vaccination goes round under
+the main row into V, which I also flows into. `moves` counts two flows and
 `unwell` two compartments, so each has two lines.
 
 ```{r}

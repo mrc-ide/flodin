@@ -21,8 +21,12 @@
   the front stratum rather than through the layers behind.
 * The diagram's extent takes in the width of output labels drawn to the side
   and of the discrete-time note.
+* A flow from the main row past boxes on it, into a side row or further along
+  the main row (e.g. vaccination straight from S to R), goes round the outside
+  of the diagram like a loop, rather than through the boxes in between or
+  failing (#8).
 * Two articles on the package website: a walk through flodin's features with
-  an SEIR model, and a gallery of the models flodin is tested against.
+  an SEIR model, and a gallery of the structures flodin draws.
 
 # flodin 0.0.4
 

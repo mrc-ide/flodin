@@ -1062,7 +1062,14 @@ flodia_body <- function(variables, flows, dims, infectious, label,
     f <- e$from[[i]]
     t <- e$to[[i]]
     lab <- label(e$rate[[i]], paste0(f, "_", t))
-    if (e$back[[i]]) {
+    ## a flow from the main row other than to the next box along it
+    ## (into a side row past boxes on the main row, or further along the
+    ## main row) would run through boxes: it goes round outside instead,
+    ## like a loop, but forwards. (Into a side row in the next column it
+    ## would be drawn as a split.)
+    skip <- !e$back[[i]] && row[[f]] == 0 &&
+      !(row[[t]] == 0 && rank[[t]] - rank[[f]] == 1)
+    if (e$back[[i]] || skip) {
       ## loops back from below the main row go underneath
       under <- min(row[[f]], row[[t]]) < 0
       if (under) {
@@ -1076,9 +1083,11 @@ flodia_body <- function(variables, flows, dims, infectious, label,
       }
       side <- if (under) "bottom" else "top"
       ## loops run right to left; keep nested loops from crossing by
-      ## putting outer ones further out at both ends
-      add_attach(paste0(v, "_from"), f, side, k / 100)
-      add_attach(paste0(v, "_to"), t, side, 1 - k / 100)
+      ## putting outer ones further out at both ends. A flow going round
+      ## forwards leaves from the right and arrives on the left, clear
+      ## of anything else on those sides
+      add_attach(paste0(v, "_from"), f, side, if (skip) 1 - k / 100 else k / 100)
+      add_attach(paste0(v, "_to"), t, side, if (skip) k / 100 else 1 - k / 100)
       loops[[length(loops) + 1]] <- list(
         name = v, from = f, to = t, label = lab, under = under, k = k)
     } else if (row[[f]] == row[[t]] && rank[[t]] - rank[[f]] == 1) {
@@ -1089,14 +1098,6 @@ flodia_body <- function(variables, flows, dims, infectious, label,
                             else ""))
       add_hang(f, t, sprintf("%s$x0", obj), sprintf("%s$x1", obj),
                sprintf("%s$y", obj), if (row[[f]] > 0) "up" else "down")
-    } else if (row[[f]] == 0) {
-      ## along the main row, then up or down into `t`
-      obj <- paste0("flow_", f, "_", t)
-      out <- c(out, sprintf("%s%s(%s, %s, label_to = %s)",
-                            named(obj, f, t), o$fn("bendx"), f, t, lab))
-      add_hang(f, t, sprintf("%s$from$x1", obj), sprintf("%s$turn$x", obj),
-               sprintf("%s$turn$y", obj),
-               if (row[[t]] > row[[f]]) "down" else "up")
     } else {
       ## up or down to `t`'s row, then along it into `t`
       obj <- paste0("flow_", f, "_", t)

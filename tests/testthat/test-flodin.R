@@ -54,7 +54,8 @@ test_that("generated code draws with flodia", {
   skip_if_not_installed("flodia")
   for (model in list(sir_ode, seadrs_ode, seadrs_discrete, sir_age,
                     seir_greek, sirs_vaccine_greek, seir_age_greek,
-                    ageing_discrete, ageing_ode)) {
+                    ageing_discrete, ageing_ode, outputs_spread,
+                    vaccinating_some, sir_vaccine_direct, sirs_vaccine)) {
     f <- flodin_function(eval(bquote(flodin(.(model)))))
     expect_type(f, "closure")
     z <- flodia::flodia_null(f)
@@ -749,7 +750,7 @@ test_that("vertically, strata are stacked to the lower right, flowing across", {
   ## strata that would be drawn side by side are stacked instead, with
   ## each compartment's flow between strata out of the right of the box,
   ## and room at the top so the first lands inside the layers behind
-  code <- eval(bquote(flodin(.(ageing_some), orientation = "vertical")))
+  code <- eval(bquote(flodin(.(vaccinating_some), orientation = "vertical")))
   expect_match(code, "layer(2)", fixed = TRUE)
   expect_no_match(code, "g2 <- group(", fixed = TRUE)
   expect_match(code, "oma = c(pad + lab_h, pad, pad + 0.15, pad)", fixed = TRUE)
@@ -773,7 +774,8 @@ test_that("every model draws vertically", {
   for (model in list(sir_ode, seadrs_ode, seadrs_discrete, sir_age,
                     seir_greek, sirs_vaccine_greek, seir_age_greek,
                     ageing_discrete, ageing_ode, sir_outputs,
-                    seadrs_counters, outputs_spread, ageing_some)) {
+                    seadrs_counters, outputs_spread, vaccinating_some,
+                    sir_vaccine_direct, sirs_vaccine)) {
     for (group in c(TRUE, FALSE)) {
       code <- suppressMessages(eval(bquote(flodin(
         .(model), orientation = "vertical", outputs = TRUE,
@@ -799,22 +801,35 @@ test_that("fields of drawn objects map across when turned", {
 })
 
 
-test_that("a flow from the main row into a side row bends", {
-  code <- eval(bquote(flodin(.(outputs_spread))))
-  expect_match(inline_labels(code), "bendx(S, V, label_to = expression(nu))",
+test_that("a flow from the main row past boxes on it goes round them", {
+  ## into a side row: under the diagram, leaving S on the right of its
+  ## bottom and coming into V on the left of its bottom, clear of V's
+  ## output
+  code <- eval(bquote(flodin(.(outputs_spread), outputs = TRUE)))
+  expect_match(inline_labels(code),
+               "loop_under1 <- turny(S, mid_y = min(S$y0, E$y0, I$y0, R$y0, V$y0) - 1 * ygap / 2, V, label = expression(nu), pos_from = 0.5, pos_to = 0.3, label_gap = -lgap)",
                fixed = TRUE)
+  expect_match(code, "output_unwell_V <- flowy(from = V, length = -ygap / 2, pos = 0.7",
+               fixed = TRUE)
+  expect_no_match(code, "bendx(S, V", fixed = TRUE)
   code <- eval(bquote(flodin(.(outputs_spread), orientation = "vertical")))
-  expect_match(inline_labels(code), "bendy(S, V, label_to = expression(nu))",
+  expect_match(inline_labels(code), "loop_under1 <- turnx(S, mid_x = ",
                fixed = TRUE)
   ## an import below the top comes in from the right
   expect_match(code, "in_I <- flowx(to = I, length = -xgap,", fixed = TRUE)
+  ## further along the main row: over the top
+  code <- eval(bquote(flodin(.(sir_vaccine_direct))))
+  expect_match(inline_labels(code),
+               "loop1 <- turny(S, mid_y = max(S$y1, I$y1, R$y1) + 1 * ygap / 2, R, label = expression(nu), pos_from = 0.5, pos_to = 0.5)",
+               fixed = TRUE)
 })
 
 
-test_that("strata ageing of only some compartments is drawn from each", {
+test_that("flows between strata from only some compartments are drawn from each", {
   for (orientation in c("horizontal", "vertical")) {
-    code <- eval(bquote(flodin(.(ageing_some), orientation = .(orientation))))
+    code <- eval(bquote(flodin(.(vaccinating_some), orientation = .(orientation))))
     expect_match(code, "label = rates$between_S", fixed = TRUE)
+    expect_match(code, "label = rates$between_E", fixed = TRUE)
     expect_match(code, "label = rates$between_R", fixed = TRUE)
     expect_no_match(code, "between_I", fixed = TRUE)
     expect_no_match(code, "between_all", fixed = TRUE)
@@ -874,8 +889,8 @@ test_that("vertically stacked strata labels shrink to fit across a box", {
                fixed = TRUE)
   expect_match(code, "extent$x0 <- min(extent$x0, out_all$x - lgap - strwidth(rates$out_all, cex = 0.8))",
                fixed = TRUE)
-  ## with only some compartments ageing, from the side, the whole strip
-  code <- eval(bquote(flodin(.(ageing_some), orientation = "vertical")))
+  ## with flows between strata from only some compartments, the whole strip
+  code <- eval(bquote(flodin(.(vaccinating_some), orientation = "vertical")))
   expect_match(code, "fit <- function(label) min(0.8, 0.8 * (g$x1 - g$x0 - 2 * pad) / strwidth(label, cex = 0.8))",
                fixed = TRUE)
 })
