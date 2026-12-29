@@ -1,0 +1,447 @@
+---
+title: "Drawing an SEIR model"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+
+## Draw generated code as a PNG at a fixed scale (except that narrow
+## diagrams are drawn larger), so diagrams are drawn at much the same size. This is
+## flodia::flodia_png() written out, because flodia measures the diagram
+## on a throwaway device and then draws on whichever device is next,
+## which under knitr is not the PNG.
+draw <- function(code, px_per_unit = 450) {
+  f <- flodin_function(code)
+  z <- flodia::flodia_null(f)
+  ## at least 720px across: flodin sizes room for text assuming a
+  ## diagram several inches wide, so narrow ones need drawing larger
+  width <- max(round(px_per_unit * (z$x1 - z$x0)), 720)
+  height <- round(width * (z$y1 - z$y0) / (z$x1 - z$x0))
+  path <- knitr::fig_path(".png", number = "flodia")
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  grDevices::png(path, width, height, res = 200)
+  op <- graphics::par(mar = rep(0, 4), mgp = rep(0, 3), bty = "n",
+                      oma = rep(0, 4))
+  plot(0, 0, type = "n", xlim = c(z$x0, z$x1), ylim = c(z$y0, z$y1),
+       axes = FALSE)
+  f()
+  graphics::par(op)
+  grDevices::dev.off()
+  knitr::include_graphics(path, dpi = 200)
+}
+```
+
+flodin reads an [odin2](https://github.com/mrc-ide/odin2) model and writes
+[flodia](https://github.com/mrc-ide/flodia) code that draws it as a flow
+diagram. This article builds up an SEIR model one feature at a time, showing
+what flodin draws at each step and the options that change it.
+
+```{r}
+library(flodin)
+```
+
+## A first diagram
+
+Give `flodin()` a model, written as you would for `odin2::odin()`:
+
+```{r}
+seir <- quote({
+  deriv(S) <- -beta * S * I / N
+  deriv(E) <- beta * S * I / N - sigma * E
+  deriv(I) <- sigma * E - gamma * I
+  deriv(R) <- gamma * I
+  initial(S) <- N - 1
+  initial(E) <- 0
+  initial(I) <- 1
+  initial(R) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.4)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+})
+
+code <- flodin(seir, name = "seir")
+```
+
+The result is the source code of a function, which you can print, paste into a
+script and edit:
+
+```{r}
+code
+```
+
+`flodin_function()` turns the code into the function itself, ready to draw
+with flodia, e.g. with `flodia::flodia_png(f, "seir.png")`:
+
+```{r, echo = FALSE}
+draw(code)
+```
+
+Each flow is labelled with its per-capita rate: `sigma * E` leaving E is
+labelled `sigma`. I appears in the rate of infection, so flodin takes it to be
+infectious and colours it differently.
+
+## What flodin found
+
+`flodin_flows()` lists the flows read from the model, and
+`flodin_infectious()` the compartments it colours:
+
+```{r}
+flodin_flows(seir)
+flodin_infectious(seir)
+```
+
+## Giving flodin a model
+
+`flodin()` takes a model as `odin2::odin()` does. It can be written out in the
+call, `flodin({ deriv(S) <- ... })`, or quoted and kept in a variable, as
+`seir` is here. A model kept in its own file is given by the file's path:
+
+```{r, include = FALSE}
+## the SEIR model above, as a file of odin code
+seir_file <- file.path(tempdir(), "seir.R")
+writeLines(vapply(as.list(seir)[-1], deparse1, ""), seir_file)
+```
+
+```{r}
+writeLines(readLines(seir_file))
+flodin_flows(seir_file)
+```
+
+## Changing labels and colours
+
+The generated code starts with lists of the compartments' labels, the flows'
+labels (by `from_to`) and their colours, so most changes are a one-line edit.
+Here the force of infection is relabelled λ and R coloured blue:
+
+```{r}
+edited <- sub("S_E = expression(beta * I/N)", "S_E = expression(lambda)",
+              code, fixed = TRUE)
+edited <- sub("R = palette$other", 'R = "lightblue"', edited, fixed = TRUE)
+```
+
+```{r, echo = FALSE}
+draw(edited)
+```
+
+Labels are written as plotmath expressions, so `beta` is drawn as β;
+`labels = "string"` writes them as plain text instead. `colour_infectious =
+FALSE` draws every compartment in the same colour:
+
+```{r}
+plain <- flodin(seir, labels = "string", colour_infectious = FALSE)
+```
+
+```{r, echo = FALSE}
+draw(plain)
+```
+
+## Births and deaths
+
+With births into S and deaths from every compartment at the same rate `mu`,
+flodin draws the deaths once, as an arrow out of a box around the model, with
+births coming in from the left:
+
+```{r}
+seir_demog <- quote({
+  deriv(S) <- mu * N - beta * S * I / N - mu * S
+  deriv(E) <- beta * S * I / N - sigma * E - mu * E
+  deriv(I) <- sigma * E - gamma * I - mu * I
+  deriv(R) <- gamma * I - mu * R
+  initial(S) <- N - 1
+  initial(E) <- 0
+  initial(I) <- 1
+  initial(R) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.4)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+  mu <- parameter(0.0001)
+})
+```
+
+```{r, echo = 1}
+code <- flodin(seir_demog)
+draw(code)
+```
+
+`group_outflows = FALSE` draws a separate arrow out of each compartment:
+
+```{r, echo = 1}
+code <- flodin(seir_demog, group_outflows = FALSE)
+draw(code)
+```
+
+## Splits and loops
+
+A flow divided between two compartments is drawn as a fork, with the shared
+rate on its trunk and the fraction going each way on its branches. Here a
+proportion `p` of those leaving E become symptomatic (I) and the rest
+asymptomatic (A). Flows back along the chain, like waning immunity from R to
+S, loop round:
+
+```{r}
+seiar <- quote({
+  deriv(S) <- -beta * S * (I + A) / N + omega * R
+  deriv(E) <- beta * S * (I + A) / N - sigma * E
+  deriv(I) <- p * sigma * E - gamma * I
+  deriv(A) <- (1 - p) * sigma * E - gamma * A
+  deriv(R) <- gamma * I + gamma * A - omega * R
+  initial(S) <- N - 1
+  initial(E) <- 0
+  initial(I) <- 1
+  initial(A) <- 0
+  initial(R) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.4)
+  sigma <- parameter(0.2)
+  p <- parameter(0.6)
+  gamma <- parameter(0.1)
+  omega <- parameter(0.01)
+})
+```
+
+```{r, echo = 1}
+code <- flodin(seiar)
+draw(code)
+```
+
+Two flows out of a compartment at their own rates are not a split, so are
+drawn separately: infection carries on along the main row, and the other
+flow turns off below it. Here those vaccinated leave S for V, and lose their
+protection back to S:
+
+```{r}
+seirv <- quote({
+  deriv(S) <- -beta * S * I / N - nu * S + delta * V
+  deriv(E) <- beta * S * I / N - sigma * E
+  deriv(I) <- sigma * E - gamma * I
+  deriv(R) <- gamma * I
+  deriv(V) <- nu * S - delta * V
+  initial(S) <- N - 1
+  initial(E) <- 0
+  initial(I) <- 1
+  initial(R) <- 0
+  initial(V) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.4)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+  nu <- parameter(0.01)
+  delta <- parameter(0.005)
+})
+```
+
+```{r, echo = 1}
+code <- flodin(seirv)
+draw(code)
+```
+
+A flow written with its rates grouped, as `-(gamma + mu) * I`, is read as
+separate flows too.
+
+## Rates that change over time
+
+A rate that depends on `time`, directly or through `interpolate()`, is
+labelled as a function of `t`:
+
+```{r}
+seir_seasonal <- quote({
+  deriv(S) <- -beta * S * I / N
+  deriv(E) <- beta * S * I / N - sigma * E
+  deriv(I) <- sigma * E - gamma * I
+  deriv(R) <- gamma * I
+  initial(S) <- N - 1
+  initial(E) <- 0
+  initial(I) <- 1
+  initial(R) <- 0
+  beta <- beta0 * (1 + 0.2 * cos(2 * 3.14159 * time / 365))
+  N <- parameter(1000)
+  beta0 <- parameter(0.4)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+})
+```
+
+```{r, echo = 1}
+code <- flodin(seir_seasonal)
+draw(code)
+```
+
+## Outputs
+
+`output()` equations are never drawn as compartments. With `outputs = TRUE`,
+an output that measures a flow (incidence) or a compartment (prevalence) is
+drawn as a dashed line to a label:
+
+```{r}
+seir_outputs <- quote({
+  deriv(S) <- -beta * S * I / N
+  deriv(E) <- beta * S * I / N - sigma * E
+  deriv(I) <- sigma * E - gamma * I
+  deriv(R) <- gamma * I
+  output(incidence) <- sigma * E
+  output(prevalence) <- I / N
+  initial(S) <- N - 1
+  initial(E) <- 0
+  initial(I) <- 1
+  initial(R) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.4)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+})
+flodin_outputs(seir_outputs)
+```
+
+```{r, echo = 1}
+code <- flodin(seir_outputs, outputs = TRUE)
+draw(code)
+```
+
+## Discrete time
+
+A discrete-time model, drawing each flow from a Binomial, is drawn the same
+way. A flow moving a proportion `1 - exp(-sigma * dt)` of E each step is
+labelled `sigma`, and a note below the diagram explains this (leave it out
+with `time_note = FALSE`). A variable that only counts a flow, as `cases` does
+here, is an output rather than a compartment:
+
+```{r}
+seir_discrete <- quote({
+  update(S) <- S - n_SE
+  update(E) <- E + n_SE - n_EI
+  update(I) <- I + n_EI - n_IR
+  update(R) <- R + n_IR
+  update(cases) <- cases + n_EI
+  initial(S) <- N - 1
+  initial(E) <- 0
+  initial(I) <- 1
+  initial(R) <- 0
+  initial(cases, zero_every = 7) <- 0
+  n_SE <- Binomial(S, 1 - exp(-beta * I / N * dt))
+  n_EI <- Binomial(E, 1 - exp(-sigma * dt))
+  n_IR <- Binomial(I, 1 - exp(-gamma * dt))
+  N <- parameter(1000)
+  beta <- parameter(0.4)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+})
+```
+
+```{r, echo = 1}
+code <- flodin(seir_discrete, outputs = TRUE)
+draw(code)
+```
+
+## Running down the page
+
+`orientation = "vertical"` runs the main chain from top to bottom, with
+forks spreading left and right and loops going round the right:
+
+```{r, echo = 1}
+code <- flodin(seiar, orientation = "vertical")
+draw(code)
+```
+
+## Age groups
+
+With array compartments, each compartment is drawn once, subscripted by its
+index, inside a box labelled with the range of the index. Quantities in a rate
+that vary by group keep their index: here each group has its own force of
+infection, `lambda[i]`, from a contact matrix `m`:
+
+```{r}
+seir_age <- quote({
+  deriv(S[]) <- -lambda[i] * S[i]
+  deriv(E[]) <- lambda[i] * S[i] - sigma * E[i]
+  deriv(I[]) <- sigma * E[i] - gamma * I[i]
+  deriv(R[]) <- gamma * I[i]
+  initial(S[]) <- N[i] - 1
+  initial(E[]) <- 0
+  initial(I[]) <- 1
+  initial(R[]) <- 0
+  s_ij[, ] <- m[i, j] * I[j] / N[j]
+  lambda[] <- beta * sum(s_ij[i, ])
+  N <- parameter()
+  m <- parameter()
+  beta <- parameter(0.4)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+  n_age <- parameter(3)
+  dim(S, E, I, R, N, lambda) <- n_age
+  dim(m, s_ij) <- c(n_age, n_age)
+})
+```
+
+```{r, echo = 1}
+code <- flodin(seir_age)
+draw(code)
+```
+
+`strata_layout = "side"` draws a box for each group instead: the first two
+and the last two, with dots standing for those in between:
+
+```{r, echo = 1}
+code <- flodin(seir_age, strata_layout = "side")
+draw(code)
+```
+
+### Ageing
+
+When people move between groups, the groups are linked by flows. If every
+compartment moves on at the same rate, as with ageing at rate `alpha`, the
+groups are drawn as a stack, with arrows into the next layer:
+
+```{r}
+seir_ageing <- quote({
+  deriv(S[1]) <- -lambda * S[1] - alpha * S[1]
+  deriv(S[2:n_age]) <- -lambda * S[i] + alpha * S[i - 1] - alpha * S[i]
+  deriv(E[1]) <- lambda * S[1] - sigma * E[1] - alpha * E[1]
+  deriv(E[2:n_age]) <- lambda * S[i] - sigma * E[i] + alpha * E[i - 1] - alpha * E[i]
+  deriv(I[1]) <- sigma * E[1] - gamma * I[1] - alpha * I[1]
+  deriv(I[2:n_age]) <- sigma * E[i] - gamma * I[i] + alpha * I[i - 1] - alpha * I[i]
+  deriv(R[1]) <- gamma * I[1] - alpha * R[1]
+  deriv(R[2:n_age]) <- gamma * I[i] + alpha * R[i - 1] - alpha * R[i]
+  initial(S[]) <- 100
+  initial(E[]) <- 0
+  initial(I[]) <- 1
+  initial(R[]) <- 0
+  lambda <- beta * sum(I) / N
+  N <- parameter(1000)
+  beta <- parameter(0.4)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+  alpha <- parameter(0.0001)
+  n_age <- parameter(3)
+  dim(S, E, I, R) <- n_age
+})
+```
+
+```{r, echo = 1}
+code <- flodin(seir_ageing)
+draw(code)
+```
+
+The same stack, running down the page:
+
+```{r, echo = 1}
+code <- flodin(seir_ageing, orientation = "vertical")
+draw(code)
+```
+
+`strata_layout = "side"` draws each group in its own box, with the flows
+between groups running down the page between the boxes. This is the default
+when compartments move between groups at different rates:
+
+```{r, echo = 1}
+code <- flodin(seir_ageing, strata_layout = "side")
+draw(code)
+```
+
+## Sizes and spacing
+
+`r`, `xgap` and `ygap` set the radius of the nodes and the gaps between them.
+They are written at the top of the generated code, so they are as easy to
+change afterwards. By default `xgap` is widened to fit the widest label
+between two compartments.

@@ -351,3 +351,92 @@ test_that("grouped rates pair across strata (ageing)", {
   expect_equal(f$rate[f$from %in% "S" & f$to %in% "S"], "alpha")
   expect_equal(f$rate[f$from %in% "I" & f$to %in% "R"], "gamma")
 })
+
+
+test_that("rates that vary by stratum keep their index", {
+  f <- flows_of(seir_age_greek)
+  expect_equal(f$rate[f$from %in% "S"], "lambda[i]")
+  expect_equal(f$rate[f$from %in% "E"], "sigma")
+  ## in discrete time, through the Binomial's probability
+  f <- flodin_flows(c(
+    "update(S[]) <- S[i] - n_SI[i]", "update(I[]) <- I[i] + n_SI[i]",
+    "initial(S[]) <- 100", "initial(I[]) <- 1",
+    "n_SI[] <- Binomial(S[i], 1 - exp(-lambda[i] * dt))",
+    "lambda[] <- beta[i] * I[i]", "beta <- parameter()",
+    "dim(S, I, n_SI, lambda, beta) <- 2"), input_type = "text")
+  expect_equal(f$rate, "lambda[i]")
+})
+
+
+test_that("split fractions and compartments in a rate are indexed too", {
+  f <- flows_of(quote({
+    deriv(E[]) <- -sigma * E[i]
+    deriv(D[]) <- p[i] * sigma * E[i] - beta * D[i] * A[i]
+    deriv(A[]) <- (1 - p[i]) * sigma * E[i] + beta * D[i] * A[i]
+    initial(E[]) <- 1
+    initial(D[]) <- 0
+    initial(A[]) <- 0
+    sigma <- parameter()
+    beta <- parameter()
+    p <- parameter()
+    n <- parameter()
+    dim(E, D, A, p) <- n
+  }))
+  expect_equal(f$frac[!is.na(f$frac)], c("1 - p[i]", "p[i]"))
+  expect_equal(f$rate[f$from %in% "D"], "beta * A[i]")
+})
+
+
+test_that("two-dimensional strata index with both", {
+  f <- flodin_flows(c(
+    "deriv(S[, ]) <- -lambda[i, j] * S[i, j]",
+    "deriv(I[, ]) <- lambda[i, j] * S[i, j]",
+    "initial(S[, ]) <- 1", "initial(I[, ]) <- 0", "lambda <- parameter()",
+    "a <- parameter()", "b <- parameter()", "dim(S, I, lambda) <- c(a, b)"),
+    input_type = "text")
+  expect_equal(f$rate, "lambda[i, j]")
+})
+
+
+test_that("arrays summed over or of other dimensions are not indexed", {
+  f <- flodin_flows(c(
+    "deriv(S[]) <- -beta * S[i] * sum(I) / N - q[1] * S[i]",
+    "deriv(I[]) <- beta * S[i] * sum(I) / N",
+    "deriv(R[]) <- q[1] * S[i]",
+    "initial(S[]) <- 1", "initial(I[]) <- 0", "initial(R[]) <- 0",
+    "N <- parameter()", "beta <- parameter()", "q <- parameter()",
+    "n <- parameter()", "dim(S, I, R) <- n", "dim(q) <- 3"),
+    input_type = "text")
+  ## written as in the model, not as odin2 rewrites sum()
+  expect_equal(f$rate[f$to %in% "I"], "beta * sum(I)/N")
+  expect_equal(f$term[f$to %in% "I"], "beta * S * sum(I)/N")
+  expect_equal(f$rate[f$to %in% "R"], "q")
+})
+
+
+test_that("a model with no flows has none, and still draws", {
+  m <- c("update(X) <- X", "update(Y) <- Y", "initial(X) <- 1",
+         "initial(Y) <- 1")
+  f <- flodin_flows(m, input_type = "text")
+  expect_equal(nrow(f), 0)
+  expect_equal(names(f), c("from", "to", "term", "rate", "frac"))
+  code <- flodin(m, input_type = "text")
+  expect_no_match(code, "rates <- list(", fixed = TRUE)
+  expect_match(code, "X <- node(", fixed = TRUE)
+  skip_if_not_installed("flodia")
+  expect_no_error(flodia::flodia_null(flodin_function(code)))
+})
+
+
+test_that("counters always leave some compartments to draw", {
+  dat <- odin_parse_model(rlang::quo(!!c(
+    "update(a) <- a + n", "update(b) <- b + n",
+    "initial(a, zero_every = 1) <- 0", "initial(b, zero_every = 1) <- 0",
+    "n <- Poisson(1)")), "text", NULL)
+  expect_equal(dat$variables, c("a", "b"))
+  expect_equal(dat$counters, list())
+  dat <- odin_parse_model(rlang::quo(!!c(
+    "update(a) <- a + n", "initial(a, zero_every = 1) <- 0",
+    "n <- Poisson(1)")), "text", NULL)
+  expect_equal(dat$variables, "a")
+})

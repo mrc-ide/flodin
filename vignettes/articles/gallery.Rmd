@@ -1,0 +1,360 @@
+---
+title: "Gallery"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", message = FALSE)
+
+## Draw generated code to a PNG at a fixed scale (except that narrow
+## diagrams are drawn larger), and return an image tag for it.
+## This is flodia::flodia_png() written out, because flodia measures
+## the diagram on a throwaway device and then draws on whichever device
+## is next, which under knitr is not the PNG.
+draw_png <- function(code, suffix, px_per_unit = 450) {
+  f <- flodin_function(code)
+  z <- flodia::flodia_null(f)
+  ## at least 720px across: flodin sizes room for text assuming a
+  ## diagram several inches wide, so narrow ones need drawing larger
+  width <- max(round(px_per_unit * (z$x1 - z$x0)), 720)
+  height <- round(width * (z$y1 - z$y0) / (z$x1 - z$x0))
+  path <- knitr::fig_path(".png", number = paste0("flodia-", suffix))
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  grDevices::png(path, width, height, res = 200)
+  op <- graphics::par(mar = rep(0, 4), mgp = rep(0, 3), bty = "n",
+                      oma = rep(0, 4))
+  plot(0, 0, type = "n", xlim = c(z$x0, z$x1), ylim = c(z$y0, z$y1),
+       axes = FALSE)
+  f()
+  graphics::par(op)
+  grDevices::dev.off()
+  sprintf('<img src="%s" style="width: %dpx; max-width: 100%%;">', path,
+          round(width * 96 / 200))
+}
+
+## A model's diagram, and the code generated for it, as tabs
+gallery <- function(model, ...) {
+  call <- as.call(c(quote(flodin), substitute(model), list(...)))
+  code <- eval(call)
+  shown <- sprintf("```r\n%s\n```\n\n", deparse1(call))
+  cat("\n\n### Diagram\n\n", shown, draw_png(code, "diagram"),
+      "\n\n### Generated code\n\n", shown,
+      "```r\n", code, "\n```\n\n", sep = "")
+}
+```
+
+The different structures flodin draws, from the models it is tested
+against, each with the code flodin generates for it. See
+[Drawing an SEIR model](seir.html) for a walk through flodin's features,
+including drawing down the page and models in discrete time.
+
+```{r}
+library(flodin)
+```
+
+## SIR {.tabset}
+
+The simplest epidemic model: I appears in the rate of infection, so is
+coloured as infectious.
+
+```{r}
+sir_ode <- quote({
+  deriv(S) <- -beta * S * I / N
+  deriv(I) <- beta * S * I / N - gamma * I
+  deriv(R) <- gamma * I
+  initial(S) <- N - 1
+  initial(I) <- 1
+  initial(R) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  gamma <- parameter(0.1)
+})
+```
+
+```{r, echo = FALSE, results = "asis"}
+gallery(sir_ode)
+```
+
+## SEIR with births and deaths {.tabset}
+
+Greek parameter names are drawn as Greek letters. Deaths at the same rate
+from every compartment leave from a box around the model.
+
+```{r}
+seir_greek <- quote({
+  deriv(S) <- mu * N - lambda * S - mu * S
+  deriv(E) <- lambda * S - sigma * E - mu * E
+  deriv(I) <- sigma * E - gamma * I - mu * I
+  deriv(R) <- gamma * I - mu * R
+  initial(S) <- N - 1
+  initial(E) <- 0
+  initial(I) <- 1
+  initial(R) <- 0
+  lambda <- beta * I / N
+  N <- parameter(1000)
+  beta <- parameter(0.4)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+  mu <- parameter(0.01)
+})
+```
+
+```{r, echo = FALSE, results = "asis"}
+gallery(seir_greek)
+```
+
+## SEIR with detected and asymptomatic infections {.tabset}
+
+A split into detected (D) and asymptomatic (A) infections, drawn as a fork,
+and waning immunity looping back from R to S.
+
+```{r}
+seadrs_ode <- quote({
+  deriv(S) <- mu * N - beta * S * (D + A) / N + omega * R - mu * S
+  deriv(E) <- beta * S * (D + A) / N - sigma * E - mu * E
+  deriv(D) <- p * sigma * E - gD * D - mu * D
+  deriv(A) <- (1 - p) * sigma * E - gA * A - mu * A
+  deriv(R) <- gD * D + gA * A - omega * R - mu * R
+  initial(S) <- N - 1
+  initial(E) <- 0
+  initial(D) <- 1
+  initial(A) <- 0
+  initial(R) <- 0
+  N <- parameter()
+  beta <- parameter()
+  sigma <- parameter()
+  p <- parameter()
+  gD <- parameter()
+  gA <- parameter()
+  omega <- parameter()
+  mu <- parameter()
+})
+```
+
+```{r, echo = FALSE, results = "asis"}
+gallery(seadrs_ode)
+```
+
+## SIRS with vaccination {.tabset}
+
+Infection and vaccination both take people from S, at their own rates, so
+are drawn separately: infection along the main row, vaccination turning off
+below it. Immunity from both wanes back to S, round the outside of the
+diagram.
+
+```{r}
+sirs_vaccine <- quote({
+  deriv(S) <- -lambda * S - nu * S + omega * R + delta * V
+  deriv(I) <- lambda * S - gamma * I
+  deriv(R) <- gamma * I - omega * R
+  deriv(V) <- nu * S - delta * V
+  initial(S) <- 990
+  initial(I) <- 10
+  initial(R) <- 0
+  initial(V) <- 0
+  lambda <- beta * I / 1000
+  beta <- parameter(0.4)
+  gamma <- parameter(0.1)
+  nu <- parameter(0.01)
+  omega <- parameter(0.005)
+  delta <- parameter(0.002)
+})
+```
+
+```{r, echo = FALSE, results = "asis"}
+gallery(sirs_vaccine)
+```
+
+## Vaccination straight to recovered {.tabset}
+
+Vaccination moves people from S to R past I, so goes round over the top
+rather than through I.
+
+```{r}
+sir_vaccine_direct <- quote({
+  deriv(S) <- -beta * S * I / N - nu * S
+  deriv(I) <- beta * S * I / N - gamma * I
+  deriv(R) <- gamma * I + nu * S
+  initial(S) <- 999
+  initial(I) <- 1
+  initial(R) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  gamma <- parameter(0.1)
+  nu <- parameter(0.01)
+})
+```
+
+```{r, echo = FALSE, results = "asis"}
+gallery(sir_vaccine_direct)
+```
+
+## Age-structured SEIR with a contact matrix {.tabset}
+
+Each group's force of infection, `lambda[i]`, keeps its index in the label.
+
+```{r}
+seir_age_greek <- quote({
+  deriv(S[]) <- -lambda[i] * S[i]
+  deriv(E[]) <- lambda[i] * S[i] - sigma * E[i]
+  deriv(I[]) <- sigma * E[i] - gamma * I[i]
+  deriv(R[]) <- gamma * I[i]
+  initial(S[]) <- S0[i]
+  initial(E[]) <- 0
+  initial(I[]) <- I0[i]
+  initial(R[]) <- 0
+  s_ij[, ] <- m[i, j] * I[j]
+  lambda[] <- beta * sum(s_ij[i, ])
+  S0 <- parameter()
+  I0 <- parameter()
+  m <- parameter()
+  beta <- parameter()
+  sigma <- parameter()
+  gamma <- parameter()
+  n_age <- parameter()
+  dim(S, E, I, R, S0, I0, lambda) <- n_age
+  dim(m, s_ij) <- c(n_age, n_age)
+})
+```
+
+```{r, echo = FALSE, results = "asis"}
+gallery(seir_age_greek)
+```
+
+## Ageing with births, deaths and a split {.tabset}
+
+A stack of age groups around a model with a split, with deaths leaving the
+front group past the layers behind.
+
+```{r}
+ageing_ode <- quote({
+  deriv(S[1]) <- -lambda * S[1] - alpha * S[1] - mu * S[1]
+  deriv(S[2:n_age]) <- -lambda * S[i] + alpha * S[i - 1] - alpha * S[i] - mu * S[i]
+  deriv(E[1]) <- lambda * S[1] - sigma * E[1] - alpha * E[1] - mu * E[1]
+  deriv(E[2:n_age]) <- lambda * S[i] - sigma * E[i] + alpha * E[i - 1] - alpha * E[i] - mu * E[i]
+  deriv(D[1]) <- p * sigma * E[1] - gamma * D[1] - alpha * D[1] - mu * D[1]
+  deriv(D[2:n_age]) <- p * sigma * E[i] - gamma * D[i] + alpha * D[i - 1] - alpha * D[i] - mu * D[i]
+  deriv(A[1]) <- (1 - p) * sigma * E[1] - gamma * A[1] - alpha * A[1] - mu * A[1]
+  deriv(A[2:n_age]) <- (1 - p) * sigma * E[i] - gamma * A[i] + alpha * A[i - 1] - alpha * A[i] - mu * A[i]
+  deriv(R[1]) <- gamma * D[1] + gamma * A[1] - alpha * R[1] - mu * R[1]
+  deriv(R[2:n_age]) <- gamma * D[i] + gamma * A[i] + alpha * R[i - 1] - alpha * R[i] - mu * R[i]
+  initial(S[]) <- 100
+  initial(E[]) <- 0
+  initial(D[]) <- 1
+  initial(A[]) <- 0
+  initial(R[]) <- 0
+  lambda <- beta * (sum(D) + sum(A)) / N
+  N <- parameter()
+  beta <- parameter()
+  sigma <- parameter()
+  p <- parameter()
+  gamma <- parameter()
+  alpha <- parameter()
+  mu <- parameter()
+  n_age <- parameter()
+  dim(S, E, D, A, R) <- n_age
+})
+```
+
+```{r, echo = FALSE, results = "asis"}
+gallery(ageing_ode)
+```
+
+## Vaccination of only some compartments {.tabset}
+
+People without symptoms (in S, E and R) are vaccinated, moving to the
+vaccinated stratum; those in I are not. So each of S, E and R has its own
+arrow between strata, rather than one shared by every compartment. The
+vaccine reduces susceptibility, so the force of infection differs by
+stratum.
+
+```{r}
+vaccinating_some <- quote({
+  deriv(S[1]) <- -lambda[1] * S[1] - nu * S[1]
+  deriv(S[2]) <- -lambda[2] * S[2] + nu * S[1]
+  deriv(E[1]) <- lambda[1] * S[1] - sigma * E[1] - nu * E[1]
+  deriv(E[2]) <- lambda[2] * S[2] - sigma * E[2] + nu * E[1]
+  deriv(I[]) <- sigma * E[i] - gamma * I[i]
+  deriv(R[1]) <- gamma * I[1] - nu * R[1]
+  deriv(R[2]) <- gamma * I[2] + nu * R[1]
+  initial(S[]) <- 999
+  initial(E[]) <- 0
+  initial(I[]) <- 1
+  initial(R[]) <- 0
+  lambda[] <- beta * (1 - eff[i]) * sum(I) / N
+  eff <- parameter()
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+  nu <- parameter(0.01)
+  dim(S, E, I, R, lambda, eff) <- 2
+})
+```
+
+```{r, echo = FALSE, results = "asis"}
+gallery(vaccinating_some)
+```
+
+## Outputs {.tabset}
+
+Drawn with `outputs = TRUE`: incidence hangs from the flow it measures and
+prevalence from the compartment. `total` measures neither, so is not drawn.
+
+```{r}
+sir_outputs <- quote({
+  deriv(S) <- -beta * S * I / N
+  deriv(I) <- beta * S * I / N - gamma * I
+  deriv(R) <- gamma * I
+  output(incidence) <- beta * S * I / N
+  output(prevalence) <- I / N
+  output(total) <- N
+  initial(S) <- N - 1
+  initial(I) <- 1
+  initial(R) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  gamma <- parameter(0.1)
+})
+```
+
+```{r, echo = FALSE, results = "asis"}
+gallery(sir_outputs, outputs = TRUE)
+```
+
+## Imports, turns and outputs of several flows {.tabset}
+
+Infections are imported into I, and those infected either recover (along
+the main row) or die (turning off below it). Vaccination gives immunity,
+moving people from S straight to R, so it goes round over the top rather
+than through E and I. `immunised` counts
+both flows into R and `infected` both infected compartments, so each has
+two lines; `imported` counts the imports.
+
+```{r}
+outputs_spread <- quote({
+  deriv(S) <- -beta * S * I / N - nu * S
+  deriv(E) <- beta * S * I / N - sigma * E
+  deriv(I) <- sigma * E + iota - gamma * I - mu * I
+  deriv(R) <- gamma * I + nu * S
+  deriv(D) <- mu * I
+  output(immunised) <- nu * S + gamma * I
+  output(infected) <- E + I
+  output(imported) <- iota
+  initial(S) <- 999
+  initial(E) <- 0
+  initial(I) <- 1
+  initial(R) <- 0
+  initial(D) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+  mu <- parameter(0.01)
+  nu <- parameter(0.01)
+  iota <- parameter(0.1)
+})
+```
+
+```{r, echo = FALSE, results = "asis"}
+gallery(outputs_spread, outputs = TRUE)
+```

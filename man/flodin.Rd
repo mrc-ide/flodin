@@ -13,6 +13,8 @@ flodin(
   colour_infectious = TRUE,
   time_note = TRUE,
   strata_layout = c("auto", "stack", "side"),
+  outputs = FALSE,
+  orientation = c("horizontal", "vertical"),
   r = 0.1,
   xgap = NULL,
   ygap = 0.25
@@ -27,7 +29,7 @@ expression, a character vector of code, or a path to a file.}
 
 \item{name}{The name to give the generated flodia function.}
 
-\item{labels}{How to write flow labels: \code{"expression"} (the
+\item{labels}{How to write the labels: \code{"expression"} (the
 default) uses \link[grDevices:plotmath]{plotmath} expressions, so
 \code{beta} is drawn as a Greek letter; \code{"string"} writes them as
 plain text.}
@@ -57,6 +59,26 @@ stacks them when every compartment moves between strata at the
 same rate, and draws them separately otherwise. \code{"side"} also applies to strata that are
 not linked, which are otherwise drawn as one labelled box.}
 
+\item{outputs}{Whether to draw the model's outputs (see
+\code{\link[=flodin_outputs]{flodin_outputs()}}): each output that measures a flow (e.g.
+incidence) or a compartment (e.g. prevalence) is drawn as a dashed
+line from it to a label. Outputs that are neither, or that measure
+a flow between strata, are listed in a message and not drawn.
+Variables that only count a flow are never drawn as compartments,
+whatever this is set to.}
+
+\item{orientation}{Which way the main chain of compartments runs:
+\code{"horizontal"} (the default), left to right, or \code{"vertical"}, top
+to bottom. The vertical layout is the horizontal one turned a
+quarter clockwise: splits fan out left and right, loops go round
+the right, outflows leave to the left and inflows come in from
+the right (or, into a box around the model, through its top).
+Strata are stacked behind and to the lower right, as across the
+page, with flows between strata running across into the layers
+behind.
+\code{strata_layout = "side"} is not yet available vertically, and
+\code{"auto"} stacks the strata instead.}
+
 \item{r, xgap, ygap}{The node radius and the horizontal and vertical
 gaps between nodes, written into the generated code. By default
 (\code{xgap = NULL}) the horizontal gap is 0.35, widened if needed so
@@ -72,10 +94,12 @@ Generate the code for a flodia flow diagram of an odin model.
 }
 \details{
 The flows are found with \code{\link[=flodin_flows]{flodin_flows()}} and laid out on a grid:
-compartments run left to right along the main chain, splits fan
-out above and below it, flows back up the chain (e.g. waning
-immunity) loop over the top, and inflows and outflows (e.g. births
-and deaths) are short vertical arrows.
+compartments run left to right along the main chain, splits (by a
+probability) fork above and below it, a second flow out of a
+compartment at its own rate turns off below it (infection staying
+on the main chain), flows back up the chain (e.g. waning immunity)
+loop over the top, and inflows and outflows (e.g. births and
+deaths) are short vertical arrows.
 
 When every compartment is an array with the same dimensions, one
 stratum is drawn in a box labelled with the index range. If there
@@ -97,6 +121,9 @@ and from compartment to compartment otherwise, straight down or
 round the left of the boxes. They run downwards when stratum \code{i}
 takes from stratum \code{i - 1}, and upwards when it takes from \code{i + 1}.
 
+With \code{orientation = "vertical"} the same layout is turned a quarter
+clockwise, so the main chain runs down the page.
+
 Quantities in a rate that change over time (depending on \code{time}
 or an interpolated value, directly or through other equations) are
 labelled as functions of time, e.g. \code{beta(t)}.
@@ -105,6 +132,17 @@ The result is R source for a flodia function, meant as a starting
 point: print it, paste it into a script and adjust positions and
 labels from there. Use \code{\link[=flodin_function]{flodin_function()}} to turn it into a
 function to plot straight away.
+
+The labels and colours are set in lists at the top of the generated
+code, so each can be changed in one place: \code{labels} holds the
+compartment labels (and, for a stratified model, \code{.strata}, the
+text labelling the strata), \code{rates} the flow labels, named by
+\code{from_to} (\code{in_X} and \code{out_X} for flows into and out of the model,
+\code{between_X} for flows between strata, \code{out_all} and \code{between_all}
+for flows shared by every compartment), and \code{col} each
+compartment's colour, drawn from the categories in \code{palette}.
+Compartments can't be given names that the generated code uses for
+its own objects, such as \code{col}, \code{r} or \code{extent}.
 }
 \examples{
 code <- flodin({

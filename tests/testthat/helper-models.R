@@ -209,3 +209,178 @@ ageing_ode <- quote({
   n_age <- parameter()
   dim(S, E, D, A, R) <- n_age
 })
+
+
+## Generated code with the entries of its `labels` and `rates` lists
+## written in where they are used, so tests can check what each node and
+## flow is labelled with
+inline_labels <- function(code) {
+  lines <- strsplit(code, "\n")[[1]]
+  for (obj in c("rates", "labels")) {
+    start <- match(sprintf("  %s <- list(", obj), lines)
+    if (is.na(start)) {
+      next
+    }
+    end <- start + match("  )", lines[-seq_len(start)])
+    entries <- lines[seq(start + 1, end - 1)]
+    m <- regmatches(entries, regexec("^    ([^ ]+) = (.*?),?$", entries))
+    ids <- vapply(m, `[[`, "", 2)
+    values <- vapply(m, `[[`, "", 3)
+    for (k in order(-nchar(ids))) {
+      if (ids[[k]] == ".strata") {
+        texts <- eval(str2lang(values[[k]]))
+        for (j in seq_along(texts)) {
+          code <- gsub(sprintf("labels$.strata[[%d]]", j), deparse(texts[[j]]),
+                       code, fixed = TRUE)
+        }
+        code <- gsub("labels$.strata", values[[k]], code, fixed = TRUE)
+      } else {
+        code <- gsub(sprintf("\\b%s\\$%s\\b", obj, ids[[k]]), values[[k]],
+                     code, perl = TRUE)
+      }
+    }
+  }
+  code
+}
+
+
+## Outputs: incidence of a flow, prevalence of a compartment, and one
+## that measures neither
+sir_outputs <- quote({
+  deriv(S) <- -beta * S * I / N
+  deriv(I) <- beta * S * I / N - gamma * I
+  deriv(R) <- gamma * I
+  output(incidence) <- beta * S * I / N
+  output(prevalence) <- I / N
+  output(total) <- N
+  initial(S) <- N - 1
+  initial(I) <- 1
+  initial(R) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  gamma <- parameter(0.1)
+})
+
+
+## Counters of flows in a discrete-time model: reset each step (inc,
+## cases), counting a flow that is then split (prog), and counting a
+## flow back up the chain (waned)
+seadrs_counters <- quote({
+  update(S) <- S - n_SE + n_RS
+  update(E) <- E + n_SE - n_E
+  update(D) <- D + n_ED - n_DR
+  update(A) <- A + n_EA - n_AR
+  update(R) <- R + n_DR + n_AR - n_RS
+  update(inc) <- inc + n_SE
+  update(cases) <- cases + n_ED
+  update(waned) <- waned + n_RS
+  update(prog) <- prog + n_E
+  initial(inc, zero_every = 1) <- 0
+  initial(cases, zero_every = 1) <- 0
+  initial(waned) <- 0
+  initial(prog) <- 0
+  initial(S) <- 990
+  initial(E) <- 0
+  initial(D) <- 10
+  initial(A) <- 0
+  initial(R) <- 0
+  n_SE <- Binomial(S, 1 - exp(-beta * (D + A) / 1000 * dt))
+  n_E <- Binomial(E, 1 - exp(-sigma * dt))
+  n_ED <- Binomial(n_E, p)
+  n_EA <- n_E - n_ED
+  n_DR <- Binomial(D, 1 - exp(-gamma * dt))
+  n_AR <- Binomial(A, 1 - exp(-gamma * dt))
+  n_RS <- Binomial(R, 1 - exp(-omega * dt))
+  beta <- parameter(0.2)
+  sigma <- parameter()
+  p <- parameter()
+  gamma <- parameter(0.1)
+  omega <- parameter()
+})
+
+
+## Imports into I, vaccination giving immunity (S -> R, past E and I),
+## and I either recovering (in line) or dying (off below); outputs of two flows (into R), two
+## compartments (E and I) and an import
+outputs_spread <- quote({
+  deriv(S) <- -beta * S * I / N - nu * S
+  deriv(E) <- beta * S * I / N - sigma * E
+  deriv(I) <- sigma * E + iota - gamma * I - mu * I
+  deriv(R) <- gamma * I + nu * S
+  deriv(D) <- mu * I
+  output(immunised) <- nu * S + gamma * I
+  output(infected) <- E + I
+  output(imported) <- iota
+  initial(S) <- 999
+  initial(E) <- 0
+  initial(I) <- 1
+  initial(R) <- 0
+  initial(D) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+  mu <- parameter(0.01)
+  nu <- parameter(0.01)
+  iota <- parameter(0.1)
+})
+
+
+## Vaccination moves people without symptoms (S, E and R) to the
+## vaccinated stratum, so it is drawn from each of those rather than
+## shared by all
+vaccinating_some <- quote({
+  deriv(S[1]) <- -lambda[1] * S[1] - nu * S[1]
+  deriv(S[2]) <- -lambda[2] * S[2] + nu * S[1]
+  deriv(E[1]) <- lambda[1] * S[1] - sigma * E[1] - nu * E[1]
+  deriv(E[2]) <- lambda[2] * S[2] - sigma * E[2] + nu * E[1]
+  deriv(I[]) <- sigma * E[i] - gamma * I[i]
+  deriv(R[1]) <- gamma * I[1] - nu * R[1]
+  deriv(R[2]) <- gamma * I[2] + nu * R[1]
+  initial(S[]) <- 999
+  initial(E[]) <- 0
+  initial(I[]) <- 1
+  initial(R[]) <- 0
+  lambda[] <- beta * (1 - eff[i]) * sum(I) / N
+  eff <- parameter()
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+  nu <- parameter(0.01)
+  dim(S, E, I, R, lambda, eff) <- 2
+})
+
+
+
+## sirs_vaccine_greek in continuous time
+sirs_vaccine <- quote({
+  deriv(S) <- -lambda * S - nu * S + omega * R + delta * V
+  deriv(I) <- lambda * S - gamma * I
+  deriv(R) <- gamma * I - omega * R
+  deriv(V) <- nu * S - delta * V
+  initial(S) <- 990
+  initial(I) <- 10
+  initial(R) <- 0
+  initial(V) <- 0
+  lambda <- beta * I / 1000
+  beta <- parameter(0.4)
+  gamma <- parameter(0.1)
+  nu <- parameter(0.01)
+  omega <- parameter(0.005)
+  delta <- parameter(0.002)
+})
+
+## Vaccination straight from S to R, past I on the main row
+sir_vaccine_direct <- quote({
+  deriv(S) <- -beta * S * I / N - nu * S
+  deriv(I) <- beta * S * I / N - gamma * I
+  deriv(R) <- gamma * I + nu * S
+  initial(S) <- 999
+  initial(I) <- 1
+  initial(R) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.2)
+  gamma <- parameter(0.1)
+  nu <- parameter(0.01)
+})
