@@ -299,27 +299,28 @@ seadrs_counters <- quote({
 })
 
 
-## Imports into I; S -> V bends off the main row, which V also enters
-## from I; outputs of two separate flows, two compartments and an import
+## Imports into I, vaccination giving immunity (S -> R, past E and I),
+## and I either recovering or dying; outputs of two flows (into R), two
+## compartments (E and I) and an import
 outputs_spread <- quote({
   deriv(S) <- -beta * S * I / N - nu * S
   deriv(E) <- beta * S * I / N - sigma * E
-  deriv(I) <- sigma * E + iota - gamma * I - delta * I
-  deriv(R) <- gamma * I
-  deriv(V) <- nu * S + delta * I
-  output(moves) <- sigma * E + gamma * I
-  output(unwell) <- I + V
-  output(imports) <- iota
+  deriv(I) <- sigma * E + iota - mu * I - gamma * I
+  deriv(D) <- mu * I
+  deriv(R) <- gamma * I + nu * S
+  output(immunised) <- nu * S + gamma * I
+  output(infected) <- E + I
+  output(imported) <- iota
   initial(S) <- 999
   initial(E) <- 0
   initial(I) <- 1
+  initial(D) <- 0
   initial(R) <- 0
-  initial(V) <- 0
   N <- parameter(1000)
   beta <- parameter(0.2)
   sigma <- parameter(0.2)
   gamma <- parameter(0.1)
-  delta <- parameter(0.1)
+  mu <- parameter(0.01)
   nu <- parameter(0.01)
   iota <- parameter(0.1)
 })

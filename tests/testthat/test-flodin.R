@@ -802,16 +802,14 @@ test_that("fields of drawn objects map across when turned", {
 
 
 test_that("a flow from the main row past boxes on it goes round them", {
-  ## into a side row: under the diagram, leaving S on the right of its
-  ## bottom and coming into V on the left of its bottom, clear of V's
-  ## output
+  ## into a side row: under the diagram, below the outputs hanging there
   code <- eval(bquote(flodin(.(outputs_spread), outputs = TRUE)))
   expect_match(inline_labels(code),
-               "loop_under1 <- turny(S, mid_y = min(S$y0, E$y0, I$y0, R$y0, V$y0) - 1 * ygap / 2, V, label = expression(nu), pos_from = 0.5, pos_to = 0.3, label_gap = -lgap)",
+               "loop_under1 <- turny(S, mid_y = min(S$y0, E$y0, I$y0, D$y0, R$y0, output_immunised_I_R$y0 - lgap - lab_h, output_infected_E$y0 - lgap - lab_h, output_infected_I$y0 - lgap - lab_h) - 1 * ygap / 2, R, label = expression(nu), pos_from = 0.5, pos_to = 0.5, label_gap = -lgap)",
                fixed = TRUE)
-  expect_match(code, "output_unwell_V <- flowy(from = V, length = -ygap / 2, pos = 0.7",
-               fixed = TRUE)
-  expect_no_match(code, "bendx(S, V", fixed = TRUE)
+  ## drawn after the outputs it goes round
+  expect_lt(regexpr("output_infected_I <- ", code), regexpr("loop_under1 <- ", code))
+  expect_no_match(code, "bendx(S, R", fixed = TRUE)
   code <- eval(bquote(flodin(.(outputs_spread), orientation = "vertical")))
   expect_match(inline_labels(code), "loop_under1 <- turnx(S, mid_x = ",
                fixed = TRUE)

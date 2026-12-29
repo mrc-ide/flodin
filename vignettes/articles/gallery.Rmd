@@ -321,30 +321,32 @@ gallery(sir_outputs, outputs = TRUE)
 
 ## Imports, turns and outputs of several flows {.tabset}
 
-Imports into I come in from outside the chain; vaccination goes round under
-the main row into V, which I also flows into. `moves` counts two flows and
-`unwell` two compartments, so each has two lines.
+Infections are imported into I, and those infected either recover or die.
+Vaccination gives immunity, moving people from S straight to R, so it goes
+round under the main row rather than through E and I. `immunised` counts
+both flows into R and `infected` both infected compartments, so each has
+two lines; `imported` counts the imports.
 
 ```{r}
 outputs_spread <- quote({
   deriv(S) <- -beta * S * I / N - nu * S
   deriv(E) <- beta * S * I / N - sigma * E
-  deriv(I) <- sigma * E + iota - gamma * I - delta * I
-  deriv(R) <- gamma * I
-  deriv(V) <- nu * S + delta * I
-  output(moves) <- sigma * E + gamma * I
-  output(unwell) <- I + V
-  output(imports) <- iota
+  deriv(I) <- sigma * E + iota - mu * I - gamma * I
+  deriv(D) <- mu * I
+  deriv(R) <- gamma * I + nu * S
+  output(immunised) <- nu * S + gamma * I
+  output(infected) <- E + I
+  output(imported) <- iota
   initial(S) <- 999
   initial(E) <- 0
   initial(I) <- 1
+  initial(D) <- 0
   initial(R) <- 0
-  initial(V) <- 0
   N <- parameter(1000)
   beta <- parameter(0.2)
   sigma <- parameter(0.2)
   gamma <- parameter(0.1)
-  delta <- parameter(0.1)
+  mu <- parameter(0.01)
   nu <- parameter(0.01)
   iota <- parameter(0.1)
 })

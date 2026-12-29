@@ -196,32 +196,37 @@ test_that("code with outputs draws with flodia", {
 test_that("outputs of two flows, two compartments and an import each get lines", {
   expect_equal(
     flodin_outputs(outputs_spread)[c("name", "kind", "from", "to", "compartment")],
-    data.frame(name = c("moves", "moves", "unwell", "unwell", "imports"),
+    data.frame(name = c("immunised", "immunised", "infected", "infected",
+                        "imported"),
                kind = c("flow", "flow", "compartment", "compartment", "flow"),
-               from = c("E", "I", NA, NA, NA), to = c("I", "R", NA, NA, "I"),
-               compartment = c(NA, NA, "I", "V", NA)))
+               from = c("S", "I", NA, NA, NA), to = c("R", "R", NA, NA, "I"),
+               compartment = c(NA, NA, "E", "I", NA)))
   code <- eval(bquote(flodin(.(outputs_spread), outputs = TRUE)))
   ## one line per flow, and per compartment, named for it
-  expect_match(code, "output_moves_E_I <- flowy(", fixed = TRUE)
-  expect_match(code, "output_moves_I_R <- flowy(", fixed = TRUE)
-  expect_match(code, "output_unwell_I <- flowy(from = I, length = -ygap / 2",
+  expect_match(code, "output_immunised_S_R <- flowy(", fixed = TRUE)
+  expect_match(code, "output_immunised_I_R <- flowy(", fixed = TRUE)
+  expect_match(code, "output_infected_E <- flowy(from = E, length = -ygap / 2",
                fixed = TRUE)
-  expect_match(code, "output_unwell_V <- flowy(from = V, length = -ygap / 2",
+  expect_match(code, "output_infected_I <- flowy(from = I, length = -ygap / 2",
+               fixed = TRUE)
+  ## the output of the flow round the outside hangs a quarter of the way
+  ## along it, clear of its label in the middle
+  expect_match(code, "output_immunised_S_R <- flowy(from = at(loop_under1$turn1$x + (loop_under1$turn2$x - loop_under1$turn1$x) / 4, loop_under1$turn1$y)",
                fixed = TRUE)
   ## the import comes in from the left, and so does its output
-  expect_match(code, "output_imports <- flowx(from = at(in_I$x, in_I$y), length = -xgap / 3",
+  expect_match(code, "output_imported <- flowx(from = at(in_I$x, in_I$y), length = -xgap / 3",
                fixed = TRUE)
   ## with room for its label's width
-  expect_match(code, "output_imports$x0 - lgap - strwidth(labels$imports, cex = 0.8)",
+  expect_match(code, "output_imported$x0 - lgap - strwidth(labels$imported, cex = 0.8)",
                fixed = TRUE)
 
   code <- eval(bquote(flodin(.(outputs_spread), outputs = TRUE,
                              orientation = "vertical")))
-  expect_match(code, "output_unwell_I <- flowx(from = I, length = -xgap / 2",
+  expect_match(code, "output_infected_I <- flowx(from = I, length = -xgap / 2",
                fixed = TRUE)
-  expect_match(code, "output_imports <- flowy(from = at(in_I$x, in_I$y), length = ygap / 2",
+  expect_match(code, "output_imported <- flowy(from = at(in_I$x, in_I$y), length = ygap / 2",
                fixed = TRUE)
-  expect_match(code, "output_imports$y1 + lgap + lab_h", fixed = TRUE)
+  expect_match(code, "output_imported$y1 + lgap + lab_h", fixed = TRUE)
 })
 
 

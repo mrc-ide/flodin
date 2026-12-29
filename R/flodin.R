@@ -978,11 +978,14 @@ flodia_body <- function(variables, flows, dims, infectious, label,
   ## a horizontal flow from x = a to b at y, or a vertical one at (a, y)
   ## if b is NULL; a line up from a horizontal flow leaves a quarter of
   ## the way along, clear of the flow's label above its middle
-  add_hang <- function(from, to, a, b, y, dir, where = "body") {
-    x <- if (is.null(b)) a else if (dir == "up")
+  ## an output hangs from the middle of a flow, or a quarter of the way
+  ## along (`offset`) when on the same side as the flow's label
+  add_hang <- function(from, to, a, b, y, dir, where = "body",
+                       offset = dir == "up", loop = FALSE) {
+    x <- if (is.null(b)) a else if (offset)
       sprintf("%s + (%s - %s) / 4", a, b, a) else sprintf("(%s + %s) / 2", a, b)
     hang[[paste(from, to, sep = "->")]] <<- list(x = x, y = y, dir = dir,
-                                                where = where)
+                                                where = where, loop = loop)
   }
 
   out <- "# compartments"
@@ -1169,32 +1172,13 @@ flodia_body <- function(variables, flows, dims, infectious, label,
   add_extent_h <- function(side, x) {
     add_extent(o$side(side), o$fields(x))
   }
+  ## outputs of loops hang from their far side, a quarter of the way
+  ## along, clear of their labels. The loops themselves are drawn after
+  ## the other outputs, so as to go round those too
   for (l in loops) {
-    ## a label beside a vertical loop needs room for its width
-    room <- if (vertical) sprintf("beside(%s)", l$label) else "lgap"
-    if (l$under) {
-      mid <- sprintf("%s - %d * %s / 2", min_of(variables, o$side("y0")), l$k,
-                     o$across)
-      gap <- if (vertical) sprintf(", label_gap = -beside(%s)", l$label) else
-        ", label_gap = -lgap"
-      ## with room for the label beyond the loop
-      add_extent_h("y0", sprintf("%s$y0 - 2 * %s", l$name, room))
-    } else {
-      mid <- sprintf("%s + %d * %s / 2", max_of(variables, o$side("y1")), l$k,
-                     o$across)
-      gap <- ""
-      add_extent_h("y1", sprintf("%s$y1 + 2 * %s", l$name, room))
-      if (vertical) gap <- sprintf(", label_gap = beside(%s)", l$label)
-    }
-    out <- c(out, sprintf(
-      "%s <- %s(%s, %s = %s, %s, label = %s, pos_from = %s, pos_to = %s%s)",
-      l$name, o$fn("turny"), l$from, if (vertical) "mid_x" else "mid_y", mid,
-      l$to, l$label, o$pos(pos[[paste0(l$name, "_from")]]),
-      o$pos(pos[[paste0(l$name, "_to")]]), gap))
-    ## from the middle of the loop's far side
     add_hang(l$from, l$to, sprintf("%s$turn1$x", l$name),
              sprintf("%s$turn2$x", l$name), sprintf("%s$turn1$y", l$name),
-             if (l$under) "down" else "up")
+             if (l$under) "down" else "up", offset = TRUE, loop = TRUE)
   }
   ## a vertical flow's output goes the other side from its label
   across <- function(pos) if (outer_gap(pos) == "lgap") "left" else "right"
@@ -1264,12 +1248,21 @@ flodia_body <- function(variables, flows, dims, infectious, label,
   outside_outputs <- character()
   undrawn <- character()
   output_lines <- character()
-  add_output <- function(o, where = "body") {
+  loop_output_lines <- character()
+  ## how far outputs (other than of loops) reach, by side, for loops to
+  ## go round
+  output_ext <- list()
+  add_output <- function(o, where = "body", loop = FALSE) {
     if (where == "outside") {
       outside_outputs <<- c(outside_outputs, o$code, extent_update(o))
       return()
     }
-    output_lines <<- c(output_lines, o$code)
+    if (loop) {
+      loop_output_lines <<- c(loop_output_lines, o$code)
+    } else {
+      output_lines <<- c(output_lines, o$code)
+      output_ext[[o$side]] <<- c(output_ext[[o$side]], o$extent)
+    }
     add_extent(o$side, o$extent)
   }
   ## a point given as laid out horizontally, turned if vertical
@@ -1297,7 +1290,7 @@ flodia_body <- function(variables, flows, dims, infectious, label,
       id <- if (length(keys) > 1)
         paste0("output_", n, "_", gsub("->", "_", sub("^NA->|->NA$", "", k)))
         else paste0("output_", n)
-      add_output(hang_code(id, h, n), h$where)
+      add_output(hang_code(id, h, n), h$where, h$loop)
     }
   }
   for (i in seq_len(NROW(comp_outputs))) {
@@ -1314,6 +1307,42 @@ flodia_body <- function(variables, flows, dims, infectious, label,
   }
   if (length(output_lines) > 0) {
     out <- c(out, "", "# outputs, as dashed lines", output_lines)
+  }
+
+  ## loops back along the chain, and flows forward past boxes, round the
+  ## outside: beyond the compartments and the outputs drawn so far
+  beyond <- function(fn, side) {
+    sprintf("%s(%s)", fn, paste(c(paste0(variables, "$", side),
+                                  output_ext[[side]]), collapse = ", "))
+  }
+  if (length(loops) > 0) {
+    out <- c(out, "", "# round the outside")
+  }
+  for (l in loops) {
+    ## a label beside a vertical loop needs room for its width
+    room <- if (vertical) sprintf("beside(%s)", l$label) else "lgap"
+    if (l$under) {
+      mid <- sprintf("%s - %d * %s / 2", beyond("min", o$side("y0")), l$k,
+                     o$across)
+      gap <- if (vertical) sprintf(", label_gap = -beside(%s)", l$label) else
+        ", label_gap = -lgap"
+      ## with room for the label beyond the loop
+      add_extent_h("y0", sprintf("%s$y0 - 2 * %s", l$name, room))
+    } else {
+      mid <- sprintf("%s + %d * %s / 2", beyond("max", o$side("y1")), l$k,
+                     o$across)
+      gap <- ""
+      add_extent_h("y1", sprintf("%s$y1 + 2 * %s", l$name, room))
+      if (vertical) gap <- sprintf(", label_gap = beside(%s)", l$label)
+    }
+    out <- c(out, sprintf(
+      "%s <- %s(%s, %s = %s, %s, label = %s, pos_from = %s, pos_to = %s%s)",
+      l$name, o$fn("turny"), l$from, if (vertical) "mid_x" else "mid_y", mid,
+      l$to, l$label, o$pos(pos[[paste0(l$name, "_from")]]),
+      o$pos(pos[[paste0(l$name, "_to")]]), gap))
+  }
+  if (length(loop_output_lines) > 0) {
+    out <- c(out, "", "# outputs of those", loop_output_lines)
   }
 
   ## arrows from each compartment, down through the bottom of the box
