@@ -1,10 +1,12 @@
 ##' Generate the code for a flodia flow diagram of an odin model.
 ##'
 ##' The flows are found with [flodin_flows()] and laid out on a grid:
-##' compartments run left to right along the main chain, splits fan
-##' out above and below it, flows back up the chain (e.g. waning
-##' immunity) loop over the top, and inflows and outflows (e.g. births
-##' and deaths) are short vertical arrows.
+##' compartments run left to right along the main chain, splits (by a
+##' probability) fork above and below it, a second flow out of a
+##' compartment at its own rate turns off below it (infection staying
+##' on the main chain), flows back up the chain (e.g. waning immunity)
+##' loop over the top, and inflows and outflows (e.g. births and
+##' deaths) are short vertical arrows.
 ##'
 ##' When every compartment is an array with the same dimensions, one
 ##' stratum is drawn in a box labelled with the index range. If there
@@ -158,6 +160,8 @@ flodin <- function(expr, input_type = NULL, name = "model_flodia",
   dims <- odin_compartment_dims(dat)
   note <- if (time_note && dat$time == "discrete") discrete_time_note
   common <- if (group_outflows) common_outflows(dat$variables, flows)
+  ## infection is kept along the main row, whether coloured or not
+  flows$to_infectious <- flows$to %in% rate_compartments(dat, flows)
   infectious <- if (colour_infectious) rate_compartments(dat, flows)
   ## rates that change over time are labelled as such, e.g. beta(t)
   vary <- time_varying(dat)
@@ -1008,25 +1012,21 @@ flodia_body <- function(variables, flows, dims, infectious, label,
   out <- c(out, "", "# flows")
   done <- logical(nrow(e))
 
-  ## Two forward flows out of one compartment into the same column, one
-  ## either side of it, are drawn as a fork: a shared trunk labelled
-  ## with the rate (for a split outflow) and branches labelled with
-  ## the fraction going each way (or each flow's own rate otherwise)
+  ## A compartment's outflow split two ways (by a probability) into the
+  ## same column, one either side of it, is drawn as a fork: a shared
+  ## trunk labelled with the rate and branches labelled with the
+  ## fraction going each way. (Two flows at their own rates are drawn
+  ## separately.)
   for (f in unique(e$from[!e$back])) {
     k <- which(e$from == f & !e$back)
     to <- e$to[k]
     if (length(k) != 2 || rank[[to[[1]]]] != rank[[to[[2]]]] ||
-        prod(row[to] - row[[f]]) >= 0) {
+        prod(row[to] - row[[f]]) >= 0 || !is_split(e, k)) {
       next
     }
     k <- k[order(row[to])]
-    is_split <- !anyNA(e$frac[k]) && e$rate[[k[[1]]]] == e$rate[[k[[2]]]]
-    if (is_split) {
-      labs <- c(label(e$rate[[k[[1]]]], paste0(f, "_split")),
-                label(e$frac[k], paste0(f, "_", e$to[k])))
-    } else {
-      labs <- c("NULL", label(e$rate[k], paste0(f, "_", e$to[k])))
-    }
+    labs <- c(label(e$rate[[k[[1]]]], paste0(f, "_split")),
+              label(e$frac[k], paste0(f, "_", e$to[k])))
     obj <- paste0("fork_", f)
     out <- c(out, sprintf(
       "%s%s(%s, to0 = %s, to1 = %s, label_from = %s, label_to0 = %s, label_to1 = %s%s)",
@@ -1034,8 +1034,7 @@ flodia_body <- function(variables, flows, dims, infectious, label,
       labs[[2]], labs[[3]],
       if (vertical) {
         ## the trunk and the ends of the branches run down the page
-        paste0(if (labs[[1]] != "NULL")
-                 sprintf(", label_from_gap = beside(%s)", labs[[1]]),
+        paste0(sprintf(", label_from_gap = beside(%s)", labs[[1]]),
                sprintf(", label_to0_gap = beside(%s), label_to1_gap = beside(%s)",
                        labs[[2]], labs[[3]]))
       } else ""))
@@ -1059,19 +1058,18 @@ flodia_body <- function(variables, flows, dims, infectious, label,
   }
 
   loops <- list()
+  bends <- list()
   n_over <- 0
   n_under <- 0
   for (i in which(!done)) {
     f <- e$from[[i]]
     t <- e$to[[i]]
     lab <- label(e$rate[[i]], paste0(f, "_", t))
-    ## a flow from the main row other than to the next box along it
-    ## (into a side row past boxes on the main row, or further along the
-    ## main row) would run through boxes: it goes round outside instead,
-    ## like a loop, but forwards. (Into a side row in the next column it
-    ## would be drawn as a split.)
-    skip <- !e$back[[i]] && row[[f]] == 0 &&
-      !(row[[t]] == 0 && rank[[t]] - rank[[f]] == 1)
+    ## a flow from the main row further than the next column (into a
+    ## side row past boxes on the main row, or further along the main
+    ## row) would run through boxes: it goes round outside instead, like
+    ## a loop, but forwards
+    skip <- !e$back[[i]] && row[[f]] == 0 && rank[[t]] - rank[[f]] != 1
     if (e$back[[i]] || skip) {
       ## loops back from below the main row go underneath
       under <- min(row[[f]], row[[t]]) < 0
@@ -1101,6 +1099,14 @@ flodia_body <- function(variables, flows, dims, infectious, label,
                             else ""))
       add_hang(f, t, sprintf("%s$x0", obj), sprintf("%s$x1", obj),
                sprintf("%s$y", obj), if (row[[f]] > 0) "up" else "down")
+    } else if (row[[f]] == 0) {
+      ## off the main row into the next column: out of the side facing
+      ## `t`'s row, then along into `t`. Drawn once we know where on
+      ## that side it leaves: furthest along, clear of loops
+      obj <- paste0("flow_", f, "_", t)
+      add_attach(paste0(obj, "_from"), f, c("bottom", "top")[(row[[t]] > 0) + 1], 2)
+      bends[[length(bends) + 1]] <- list(name = obj, from = f, to = t,
+                                         label = lab, up = row[[t]] > 0)
     } else {
       ## up or down to `t`'s row, then along it into `t`
       obj <- paste0("flow_", f, "_", t)
@@ -1153,6 +1159,19 @@ flodia_body <- function(variables, flows, dims, infectious, label,
     add_attach(id, v, if (row[[v]] > 0) "top" else "bottom", 0.75)
   }
   pos <- attachment_positions(do.call(rbind, attach))
+  for (b in bends) {
+    side <- b$up + 1
+    gap <- if (vertical) sprintf("%sbeside(%s)", c("-", "")[side], b$label) else
+      c("-lgap", "lgap")[side]
+    out <- c(out, sprintf(
+      "%s%s(%s, %s, pos_from = %s, label_to = %s, label_to_gap = %s)",
+      named(b$name, b$from, b$to), o$fn("bendy"), b$from, b$to,
+      o$pos(pos[[paste0(b$name, "_from")]]), b$label, gap))
+    ## on the same side as its label, so off-centre
+    add_hang(b$from, b$to, sprintf("%s$turn$x", b$name),
+             sprintf("%s$to$x0", b$name), sprintf("%s$turn$y", b$name),
+             c("down", "up")[side], offset = TRUE)
+  }
   ## compartments with nothing drawn below them, so a flow to the next
   ## stratum down can drop straight out of them
   bottom <- unique(c(
@@ -1249,20 +1268,19 @@ flodia_body <- function(variables, flows, dims, infectious, label,
   undrawn <- character()
   output_lines <- character()
   loop_output_lines <- character()
-  ## how far outputs (other than of loops) reach, by side, for loops to
-  ## go round
-  output_ext <- list()
+  loop_output_ext <- list()
   add_output <- function(o, where = "body", loop = FALSE) {
     if (where == "outside") {
       outside_outputs <<- c(outside_outputs, o$code, extent_update(o))
       return()
     }
     if (loop) {
+      ## added to the extent once the loops are drawn round the rest
       loop_output_lines <<- c(loop_output_lines, o$code)
-    } else {
-      output_lines <<- c(output_lines, o$code)
-      output_ext[[o$side]] <<- c(output_ext[[o$side]], o$extent)
+      loop_output_ext[[length(loop_output_ext) + 1]] <<- o
+      return()
     }
+    output_lines <<- c(output_lines, o$code)
     add_extent(o$side, o$extent)
   }
   ## a point given as laid out horizontally, turned if vertical
@@ -1303,6 +1321,11 @@ flodia_body <- function(variables, flows, dims, infectious, label,
     oc$code[[1]] <- sprintf(
       "%s <- %s(from = %s, length = %s%s / 2, pos = %s, arr_lty = 2, arr_width = 0)",
       id, o$fn("flowy"), v, if (up) "" else "-", o$across, o$pos(pos[[id]]))
+    ## sharing the side with other flows, its label reads away from them
+    if (!vertical && pos[[id]] != 0.5) {
+      oc$code[[2]] <- sub("adj = c(0.5,", sprintf("adj = c(%d,", as.integer(pos[[id]] < 0.5)),
+                          oc$code[[2]], fixed = TRUE)
+    }
     add_output(oc)
   }
   if (length(output_lines) > 0) {
@@ -1310,10 +1333,12 @@ flodia_body <- function(variables, flows, dims, infectious, label,
   }
 
   ## loops back along the chain, and flows forward past boxes, round the
-  ## outside: beyond the compartments and the outputs drawn so far
+  ## outside: beyond the compartments and everything drawn so far
+  ## (inflows, outflows and outputs)
+  drawn_ext <- ext
   beyond <- function(fn, side) {
     sprintf("%s(%s)", fn, paste(c(paste0(variables, "$", side),
-                                  output_ext[[side]]), collapse = ", "))
+                                  drawn_ext[[side]]), collapse = ", "))
   }
   if (length(loops) > 0) {
     out <- c(out, "", "# round the outside")
@@ -1343,6 +1368,9 @@ flodia_body <- function(variables, flows, dims, infectious, label,
   }
   if (length(loop_output_lines) > 0) {
     out <- c(out, "", "# outputs of those", loop_output_lines)
+  }
+  for (lo in loop_output_ext) {
+    add_extent(lo$side, lo$extent)
   }
 
   ## arrows from each compartment, down through the bottom of the box

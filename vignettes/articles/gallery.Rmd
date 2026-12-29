@@ -136,8 +136,10 @@ gallery(seadrs_ode)
 
 ## SIRS with vaccination {.tabset}
 
-Infection and vaccination compete for those leaving S, drawn as a split;
-immunity from both wanes back to S, round the outside of the diagram.
+Infection and vaccination both take people from S, at their own rates, so
+are drawn separately: infection along the main row, vaccination turning off
+below it. Immunity from both wanes back to S, round the outside of the
+diagram.
 
 ```{r}
 sirs_vaccine <- quote({
@@ -321,9 +323,10 @@ gallery(sir_outputs, outputs = TRUE)
 
 ## Imports, turns and outputs of several flows {.tabset}
 
-Infections are imported into I, and those infected either recover or die.
-Vaccination gives immunity, moving people from S straight to R, so it goes
-round under the main row rather than through E and I. `immunised` counts
+Infections are imported into I, and those infected either recover (along
+the main row) or die (turning off below it). Vaccination gives immunity,
+moving people from S straight to R, so it goes round over the top rather
+than through E and I. `immunised` counts
 both flows into R and `infected` both infected compartments, so each has
 two lines; `imported` counts the imports.
 
@@ -331,17 +334,17 @@ two lines; `imported` counts the imports.
 outputs_spread <- quote({
   deriv(S) <- -beta * S * I / N - nu * S
   deriv(E) <- beta * S * I / N - sigma * E
-  deriv(I) <- sigma * E + iota - mu * I - gamma * I
-  deriv(D) <- mu * I
+  deriv(I) <- sigma * E + iota - gamma * I - mu * I
   deriv(R) <- gamma * I + nu * S
+  deriv(D) <- mu * I
   output(immunised) <- nu * S + gamma * I
   output(infected) <- E + I
   output(imported) <- iota
   initial(S) <- 999
   initial(E) <- 0
   initial(I) <- 1
-  initial(D) <- 0
   initial(R) <- 0
+  initial(D) <- 0
   N <- parameter(1000)
   beta <- parameter(0.2)
   sigma <- parameter(0.2)

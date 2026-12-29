@@ -206,6 +206,37 @@ code <- flodin(seiar)
 draw(code)
 ```
 
+Two flows out of a compartment at their own rates are not a split, so are
+drawn separately: infection carries on along the main row, and the other
+flow turns off below it. Here those vaccinated leave S for V, and lose their
+protection back to S:
+
+```{r}
+seirv <- quote({
+  deriv(S) <- -beta * S * I / N - nu * S + delta * V
+  deriv(E) <- beta * S * I / N - sigma * E
+  deriv(I) <- sigma * E - gamma * I
+  deriv(R) <- gamma * I
+  deriv(V) <- nu * S - delta * V
+  initial(S) <- N - 1
+  initial(E) <- 0
+  initial(I) <- 1
+  initial(R) <- 0
+  initial(V) <- 0
+  N <- parameter(1000)
+  beta <- parameter(0.4)
+  sigma <- parameter(0.2)
+  gamma <- parameter(0.1)
+  nu <- parameter(0.01)
+  delta <- parameter(0.005)
+})
+```
+
+```{r, echo = 1}
+code <- flodin(seirv)
+draw(code)
+```
+
 A flow written with its rates grouped, as `-(gamma + mu) * I`, is read as
 separate flows too.
 

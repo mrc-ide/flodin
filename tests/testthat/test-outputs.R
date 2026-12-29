@@ -211,7 +211,11 @@ test_that("outputs of two flows, two compartments and an import each get lines",
                fixed = TRUE)
   ## the output of the flow round the outside hangs a quarter of the way
   ## along it, clear of its label in the middle
-  expect_match(code, "output_immunised_S_R <- flowy(from = at(loop_under1$turn1$x + (loop_under1$turn2$x - loop_under1$turn1$x) / 4, loop_under1$turn1$y)",
+  expect_match(code, "output_immunised_S_R <- flowy(from = at(loop1$turn1$x + (loop1$turn2$x - loop1$turn1$x) / 4, loop1$turn1$y), length = ygap / 2",
+               fixed = TRUE)
+  ## sharing I's bottom with the flow to D, I's output is labelled to
+  ## the left, away from it
+  expect_match(code, "text(output_infected_I$x, output_infected_I$y0 - lgap, labels$infected, adj = c(1, 1), cex = 0.8)",
                fixed = TRUE)
   ## the import comes in from the left, and so does its output
   expect_match(code, "output_imported <- flowx(from = at(in_I$x, in_I$y), length = -xgap / 3",
@@ -232,21 +236,20 @@ test_that("outputs of two flows, two compartments and an import each get lines",
 
 test_that("an output of a compartment above the main row hangs up from it", {
   code <- flodin({
-    deriv(S) <- -beta * S * I / N - nu * S
-    deriv(I) <- beta * S * I / N
-    deriv(V) <- nu * S
-    output(shielded) <- I + V
-    initial(S) <- 999
-    initial(I) <- 1
-    initial(V) <- 0
-    N <- parameter(1000)
-    beta <- parameter(0.2)
-    nu <- parameter(0.01)
+    deriv(E) <- -sigma * E
+    deriv(D) <- p * sigma * E
+    deriv(A) <- (1 - p) * sigma * E
+    output(infectious) <- D + A
+    initial(E) <- 1
+    initial(D) <- 0
+    initial(A) <- 0
+    sigma <- parameter(0.2)
+    p <- parameter(0.5)
   }, outputs = TRUE)
-  expect_match(code, "  forkx(S, to0 = V, to1 = I", fixed = TRUE)
-  expect_match(code, "output_shielded_I <- flowy(from = I, length = ygap / 2",
+  expect_match(code, "forkx(E, to0 = A, to1 = D", fixed = TRUE)
+  expect_match(code, "output_infectious_D <- flowy(from = D, length = ygap / 2",
                fixed = TRUE)
-  expect_match(code, "output_shielded_V <- flowy(from = V, length = -ygap / 2",
+  expect_match(code, "output_infectious_A <- flowy(from = A, length = -ygap / 2",
                fixed = TRUE)
   skip_if_not_installed("flodia")
   expect_no_error(flodia::flodia_null(flodin_function(code)))

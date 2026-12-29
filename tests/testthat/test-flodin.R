@@ -140,14 +140,59 @@ test_that("strata labels use the dimension as declared", {
 })
 
 
-test_that("two flows out of one compartment are drawn as a fork", {
-  code <- eval(bquote(flodin(.(sirs_vaccine_greek))))
-  expect_match(inline_labels(code), paste0(
-    "forkx(S, to0 = V, to1 = I, label_from = NULL, ",
-    "label_to0 = expression(nu), label_to1 = expression(lambda))"),
-    fixed = TRUE)
-  expect_match(inline_labels(code), "loop_under1 <- turny(V, mid_y = min(", fixed = TRUE)
-  expect_match(inline_labels(code), "loop1 <- turny(R, mid_y = max(", fixed = TRUE)
+test_that("a split is drawn as a fork", {
+  code <- eval(bquote(flodin(.(seadrs_ode))))
+  expect_match(inline_labels(code),
+               "forkx(E, to0 = A, to1 = D, label_from = expression(sigma), label_to0 = expression(1 - p), label_to1 = expression(p))",
+               fixed = TRUE)
+})
+
+
+test_that("two flows at their own rates: infection in line, the other off it", {
+  ## S to I runs along the main row, S to V bends off below
+  for (model in list(sirs_vaccine_greek, sirs_vaccine)) {
+    code <- eval(bquote(flodin(.(model))))
+    expect_no_match(code, "forkx(", fixed = TRUE)
+    expect_match(code, "I <- node(x = 1 * (2 * r + xgap), y = 0,", fixed = TRUE)
+    expect_match(code, "V <- node(x = 1 * (2 * r + xgap), y = -1 * (2 * r + ygap),",
+                 fixed = TRUE)
+    expect_match(inline_labels(code), "flowx(S, I, label = expression(lambda))",
+                 fixed = TRUE)
+    ## leaving S's bottom on the right, clear of the loop into it
+    expect_match(inline_labels(code),
+                 "bendy(S, V, pos_from = 0.7, label_to = expression(nu), label_to_gap = -lgap)",
+                 fixed = TRUE)
+    expect_match(inline_labels(code), "loop_under1 <- turny(V, mid_y = min(", fixed = TRUE)
+    expect_match(inline_labels(code), "loop1 <- turny(R, mid_y = max(", fixed = TRUE)
+  }
+  code <- eval(bquote(flodin(.(sirs_vaccine), orientation = "vertical")))
+  expect_match(inline_labels(code),
+               "bendx(S, V, pos_from = 0.3, label_to = expression(nu), label_to_gap = -beside(expression(nu)))",
+               fixed = TRUE)
+  ## with neither infected, the one leading further along stays in line,
+  ## and failing that the one declared first
+  code <- flodin({
+    deriv(S) <- -beta * S * I / N
+    deriv(I) <- beta * S * I / N - gamma * I - mu * I
+    deriv(R) <- gamma * I - omega * R
+    deriv(D) <- mu * I
+    deriv(W) <- omega * R
+    initial(S) <- 999
+    initial(I) <- 1
+    initial(R) <- 0
+    initial(D) <- 0
+    initial(W) <- 0
+    N <- parameter(1000)
+    beta <- parameter(0.2)
+    gamma <- parameter(0.1)
+    mu <- parameter(0.01)
+    omega <- parameter(0.01)
+  })
+  expect_match(code, "R <- node(x = 2 * (2 * r + xgap), y = 0,", fixed = TRUE)
+  expect_match(code, "D <- node(x = 2 * (2 * r + xgap), y = -1 * (2 * r + ygap),",
+               fixed = TRUE)
+  code <- eval(bquote(flodin(.(outputs_spread))))
+  expect_match(code, "R <- node(x = 3 * (2 * r + xgap), y = 0,", fixed = TRUE)
 })
 
 
@@ -802,23 +847,42 @@ test_that("fields of drawn objects map across when turned", {
 
 
 test_that("a flow from the main row past boxes on it goes round them", {
-  ## into a side row: under the diagram, below the outputs hanging there
+  ## further along the main row: over the top, beyond the import and
+  ## outputs drawn there, and after them
   code <- eval(bquote(flodin(.(outputs_spread), outputs = TRUE)))
   expect_match(inline_labels(code),
-               "loop_under1 <- turny(S, mid_y = min(S$y0, E$y0, I$y0, D$y0, R$y0, output_immunised_I_R$y0 - lgap - lab_h, output_infected_E$y0 - lgap - lab_h, output_infected_I$y0 - lgap - lab_h) - 1 * ygap / 2, R, label = expression(nu), pos_from = 0.5, pos_to = 0.5, label_gap = -lgap)",
+               "loop1 <- turny(S, mid_y = max(S$y1, E$y1, I$y1, R$y1, D$y1, in_I$y1) + 1 * ygap / 2, R, label = expression(nu), pos_from = 0.5, pos_to = 0.5)",
                fixed = TRUE)
-  ## drawn after the outputs it goes round
-  expect_lt(regexpr("output_infected_I <- ", code), regexpr("loop_under1 <- ", code))
+  expect_lt(regexpr("in_I <- ", code), regexpr("loop1 <- ", code))
+  expect_lt(regexpr("output_infected_I <- ", code), regexpr("loop1 <- ", code))
   expect_no_match(code, "bendx(S, R", fixed = TRUE)
   code <- eval(bquote(flodin(.(outputs_spread), orientation = "vertical")))
-  expect_match(inline_labels(code), "loop_under1 <- turnx(S, mid_x = ",
+  expect_match(inline_labels(code), "loop1 <- turnx(S, mid_x = ",
                fixed = TRUE)
   ## an import below the top comes in from the right
   expect_match(code, "in_I <- flowx(to = I, length = -xgap,", fixed = TRUE)
-  ## further along the main row: over the top
   code <- eval(bquote(flodin(.(sir_vaccine_direct))))
   expect_match(inline_labels(code),
                "loop1 <- turny(S, mid_y = max(S$y1, I$y1, R$y1) + 1 * ygap / 2, R, label = expression(nu), pos_from = 0.5, pos_to = 0.5)",
+               fixed = TRUE)
+  ## into a side row: under the diagram
+  code <- flodin({
+    deriv(S) <- -beta * S * I / N - nu * S
+    deriv(I) <- beta * S * I / N - gamma * I - mu * I
+    deriv(R) <- gamma * I
+    deriv(D) <- mu * I + nu * S
+    initial(S) <- 999
+    initial(I) <- 1
+    initial(R) <- 0
+    initial(D) <- 0
+    N <- parameter(1000)
+    beta <- parameter(0.2)
+    gamma <- parameter(0.1)
+    mu <- parameter(0.01)
+    nu <- parameter(0.01)
+  })
+  expect_match(inline_labels(code),
+               "loop_under1 <- turny(S, mid_y = min(S$y0, I$y0, R$y0, D$y0) - 1 * ygap / 2, D, label = expression(nu), pos_from = 0.5, pos_to = 0.5, label_gap = -lgap)",
                fixed = TRUE)
 })
 

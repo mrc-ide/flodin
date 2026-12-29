@@ -25,9 +25,13 @@
   the main row (e.g. vaccination straight from S to R), goes round the outside
   of the diagram like a loop, rather than through the boxes in between or
   failing (#8).
-* Flows round the outside of the diagram go round outputs hanging there too,
-  and an output of such a flow hangs a quarter of the way along it, clear of
-  its label.
+* Only a split (one rate divided by a probability) is drawn as a fork. Two
+  flows out of a compartment at their own rates are drawn separately: the one
+  leading to infection (or else further along the chain, or else declared
+  first) carries on along the main row, and the other turns off below it.
+* Flows round the outside of the diagram go round inflows, outflows and
+  outputs drawn there too, and an output of such a flow hangs a quarter of
+  the way along it, clear of its label.
 * Two articles on the package website: a walk through flodin's features with
   an SEIR model, and a gallery of the structures flodin draws.
 

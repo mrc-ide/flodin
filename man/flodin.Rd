@@ -94,10 +94,12 @@ Generate the code for a flodia flow diagram of an odin model.
 }
 \details{
 The flows are found with \code{\link[=flodin_flows]{flodin_flows()}} and laid out on a grid:
-compartments run left to right along the main chain, splits fan
-out above and below it, flows back up the chain (e.g. waning
-immunity) loop over the top, and inflows and outflows (e.g. births
-and deaths) are short vertical arrows.
+compartments run left to right along the main chain, splits (by a
+probability) fork above and below it, a second flow out of a
+compartment at its own rate turns off below it (infection staying
+on the main chain), flows back up the chain (e.g. waning immunity)
+loop over the top, and inflows and outflows (e.g. births and
+deaths) are short vertical arrows.
 
 When every compartment is an array with the same dimensions, one
 stratum is drawn in a box labelled with the index range. If there
