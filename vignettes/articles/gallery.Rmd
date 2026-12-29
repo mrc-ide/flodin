@@ -34,11 +34,19 @@ draw_png <- function(code, suffix, px_per_unit = 450) {
 ## A model's diagram across and down the page, and the code generated
 ## for it, as tabs
 gallery <- function(model, ...) {
-  across <- eval(bquote(flodin(.(model), ...)))
-  down <- eval(bquote(flodin(.(model), orientation = "vertical", ...)))
-  cat("\n\n### Across the page\n\n", draw_png(across, "across"),
-      "\n\n### Down the page\n\n", draw_png(down, "down"),
-      "\n\n### Generated code\n\n```r\n", across, "\n```\n\n", sep = "")
+  name <- substitute(model)
+  call_across <- as.call(c(quote(flodin), name, list(...)))
+  call_down <- as.call(c(quote(flodin), name, list(...),
+                         orientation = "vertical"))
+  across <- eval(call_across)
+  down <- eval(call_down)
+  shown <- function(call) sprintf("```r\n%s\n```\n\n", deparse1(call))
+  cat("\n\n### Across the page\n\n", shown(call_across),
+      draw_png(across, "across"),
+      "\n\n### Down the page\n\n", shown(call_down),
+      draw_png(down, "down"),
+      "\n\n### Generated code\n\n", shown(call_across),
+      "```r\n", across, "\n```\n\n", sep = "")
 }
 ```
 

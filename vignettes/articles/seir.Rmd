@@ -93,23 +93,19 @@ flodin_infectious(seir)
 
 ## Giving flodin a model
 
-As well as an expression, a model can be given as a character vector of lines
-or as the path to a file, as for `odin2::odin()`. `input_type` says which,
-where it would otherwise be guessed:
+`flodin()` takes a model as `odin2::odin()` does. It can be written out in the
+call, `flodin({ deriv(S) <- ... })`, or quoted and kept in a variable, as
+`seir` is here. A model kept in its own file is given by the file's path:
+
+```{r, include = FALSE}
+## the SEIR model above, as a file of odin code
+seir_file <- file.path(tempdir(), "seir.R")
+writeLines(vapply(as.list(seir)[-1], deparse1, ""), seir_file)
+```
 
 ```{r}
-lines <- c("deriv(S) <- -beta * S * I / N",
-           "deriv(I) <- beta * S * I / N - gamma * I",
-           "initial(S) <- N - 1",
-           "initial(I) <- 1",
-           "N <- parameter(1000)",
-           "beta <- parameter(0.4)",
-           "gamma <- parameter(0.1)")
-flodin_flows(lines, input_type = "text")
-
-path <- tempfile(fileext = ".R")
-writeLines(lines, path)
-flodin_flows(path)
+writeLines(readLines(seir_file))
+flodin_flows(seir_file)
 ```
 
 ## Changing labels and colours
@@ -164,14 +160,16 @@ seir_demog <- quote({
 })
 ```
 
-```{r, echo = FALSE}
-draw(flodin(seir_demog))
+```{r, echo = 1}
+code <- flodin(seir_demog)
+draw(code)
 ```
 
 `group_outflows = FALSE` draws a separate arrow out of each compartment:
 
-```{r, echo = FALSE}
-draw(flodin(seir_demog, group_outflows = FALSE))
+```{r, echo = 1}
+code <- flodin(seir_demog, group_outflows = FALSE)
+draw(code)
 ```
 
 ## Splits and loops
@@ -203,8 +201,9 @@ seiar <- quote({
 })
 ```
 
-```{r, echo = FALSE}
-draw(flodin(seiar))
+```{r, echo = 1}
+code <- flodin(seiar)
+draw(code)
 ```
 
 A flow written with its rates grouped, as `-(gamma + mu) * I`, is read as
@@ -233,8 +232,9 @@ seir_seasonal <- quote({
 })
 ```
 
-```{r, echo = FALSE}
-draw(flodin(seir_seasonal))
+```{r, echo = 1}
+code <- flodin(seir_seasonal)
+draw(code)
 ```
 
 ## Outputs
@@ -263,8 +263,9 @@ seir_outputs <- quote({
 flodin_outputs(seir_outputs)
 ```
 
-```{r, echo = FALSE}
-draw(flodin(seir_outputs, outputs = TRUE))
+```{r, echo = 1}
+code <- flodin(seir_outputs, outputs = TRUE)
+draw(code)
 ```
 
 ## Discrete time
@@ -297,8 +298,9 @@ seir_discrete <- quote({
 })
 ```
 
-```{r, echo = FALSE}
-draw(flodin(seir_discrete, outputs = TRUE))
+```{r, echo = 1}
+code <- flodin(seir_discrete, outputs = TRUE)
+draw(code)
 ```
 
 ## Running down the page
@@ -306,8 +308,9 @@ draw(flodin(seir_discrete, outputs = TRUE))
 `orientation = "vertical"` runs the main chain from top to bottom, with
 forks spreading left and right and loops going round the right:
 
-```{r, echo = FALSE}
-draw(flodin(seiar, orientation = "vertical"))
+```{r, echo = 1}
+code <- flodin(seiar, orientation = "vertical")
+draw(code)
 ```
 
 ## Age groups
@@ -340,15 +343,17 @@ seir_age <- quote({
 })
 ```
 
-```{r, echo = FALSE}
-draw(flodin(seir_age))
+```{r, echo = 1}
+code <- flodin(seir_age)
+draw(code)
 ```
 
 `strata_layout = "side"` draws a box for each group instead: the first two
 and the last two, with dots standing for those in between:
 
-```{r, echo = FALSE}
-draw(flodin(seir_age, strata_layout = "side"))
+```{r, echo = 1}
+code <- flodin(seir_age, strata_layout = "side")
+draw(code)
 ```
 
 ### Ageing
@@ -382,22 +387,25 @@ seir_ageing <- quote({
 })
 ```
 
-```{r, echo = FALSE}
-draw(flodin(seir_ageing))
+```{r, echo = 1}
+code <- flodin(seir_ageing)
+draw(code)
 ```
 
 The same stack, running down the page:
 
-```{r, echo = FALSE}
-draw(flodin(seir_ageing, orientation = "vertical"))
+```{r, echo = 1}
+code <- flodin(seir_ageing, orientation = "vertical")
+draw(code)
 ```
 
 `strata_layout = "side"` draws each group in its own box, with the flows
 between groups running down the page between the boxes. This is the default
 when compartments move between groups at different rates:
 
-```{r, echo = FALSE}
-draw(flodin(seir_ageing, strata_layout = "side"))
+```{r, echo = 1}
+code <- flodin(seir_ageing, strata_layout = "side")
+draw(code)
 ```
 
 ## Sizes and spacing

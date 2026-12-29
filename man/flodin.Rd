@@ -72,8 +72,10 @@ whatever this is set to.}
 to bottom. The vertical layout is the horizontal one turned a
 quarter clockwise: splits fan out left and right, loops go round
 the right, outflows leave to the left and inflows come in from
-the right (or, into a box around the model, through its top), and
-strata are stacked behind and to the lower left.
+the right (or, into a box around the model, through its top).
+Strata are stacked behind and to the lower right, as across the
+page, with flows between strata running across into the layers
+behind.
 \code{strata_layout = "side"} is not yet available vertically, and
 \code{"auto"} stacks the strata instead.}
 

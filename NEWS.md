@@ -2,8 +2,10 @@
 
 * `flodin(orientation = "vertical")` lays the diagram out with the main chain
   running down the page: the horizontal layout turned a quarter clockwise, with
-  labels set beside vertical flows. Strata can be stacked or boxed, but not yet
-  drawn side by side vertically (#3).
+  labels set beside vertical flows. Strata are stacked behind and to the lower
+  right, as across the page, with flows between strata running across into the
+  layers behind; they can be stacked or boxed, but not yet drawn side by side
+  vertically (#3).
 * Quantities in a rate that vary by stratum keep their index in the label:
   `lambda[i] * S[i]` is labelled `lambda[i]`, not `lambda`. Any array with the
   same dimensions as the compartment is indexed like it, in rates and split
@@ -14,9 +16,9 @@
   rather than failing.
 * Strata drawn side by side with no flows between them show dots for the
   strata not drawn, as linked ones do.
-* Vertically stacked strata: the labels of the layers behind sit at the left
-  of their strips, shrunk if need be to fit, and deaths leave down the right
-  edge of the front stratum rather than through the layers behind.
+* Vertically stacked strata: the labels of the layers behind are shrunk if
+  need be to fit across their strips, and deaths leave down the left edge of
+  the front stratum rather than through the layers behind.
 * The diagram's extent takes in the width of output labels drawn to the side
   and of the discrete-time note.
 * Two articles on the package website: a walk through flodin's features with

@@ -90,8 +90,10 @@
 ##'   to bottom. The vertical layout is the horizontal one turned a
 ##'   quarter clockwise: splits fan out left and right, loops go round
 ##'   the right, outflows leave to the left and inflows come in from
-##'   the right (or, into a box around the model, through its top), and
-##'   strata are stacked behind and to the lower left.
+##'   the right (or, into a box around the model, through its top).
+##'   Strata are stacked behind and to the lower right, as across the
+##'   page, with flows between strata running across into the layers
+##'   behind.
 ##'   `strata_layout = "side"` is not yet available vertically, and
 ##'   `"auto"` stacks the strata instead.
 ##'
@@ -403,9 +405,13 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
   } else if (stacked) {
     ## label the front stratum with the first index and the back one
     ## with the last, leaving room at the bottom left for the label
+    ## vertically, arrows from compartments run across into the layers
+    ## behind, offset down by d: leave room above so that the top one
+    ## lands inside them, not along their top edge
+    top <- if (vertical && length(drawn$between) > 0) "pad + 0.15" else "pad"
     out <- c(out,
              "  # box the first stratum, leaving room below for its label",
-             sprintf("  g <- group(%s, oma = c(pad + lab_h, pad, pad, pad))", inner))
+             sprintf("  g <- group(%s, oma = c(pad + lab_h, pad, %s, pad))", inner, top))
   } else {
     out <- c(out,
              "  # box the stratum, leaving room above for the index label",
@@ -416,40 +422,37 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
     out <- c(out,
              "",
              "  # the other strata, stacked behind: each layer shows as a strip",
-             "  # below and to the left of the one in front",
+             "  # to the right of and below the one in front",
              "  d <- 0.15",
              "  layer <- function(k) {",
-             "    x0 <- g$x0 - k * d",
-             "    x1 <- g$x1 - k * d",
+             "    x0 <- g$x0 + k * d",
+             "    x1 <- g$x1 + k * d",
              "    y0 <- g$y0 - k * d",
              "    y1 <- g$y1 - k * d",
-             "    polygon(c(x0, x0 + d, x0 + d, x1, x1, x0),",
-             "            c(y1, y1, y0 + d, y0 + d, y0, y0), col = grey(0.8 + 0.05 * k))",
+             "    polygon(c(x1 - d, x1, x1, x0, x0, x1 - d),",
+             "            c(y1, y1, y0, y0, y0 + d, y0 + d), col = grey(0.8 + 0.05 * k))",
              "  }",
              "  layer(1)",
              "  layer(2)",
              "",
-             "  # flows between strata, into the next layer",
+             "  # flows between strata, across into the next layer",
              if (length(common_between) > 0) {
                lab <- label(paste(common_between, collapse = " + "), "between_all")
-               c(sprintf("  between_all <- flowy(from = g, length = -0.8 * d, label = %s)",
+               c(sprintf("  between_all <- flowx(from = g, length = 0.8 * d, label = %s)",
                          lab),
-                 "  layer1 <- list(x0 = g$x0 - d, x1 = g$x1 - d, y0 = g$y0 - d, y1 = g$y1 - d)",
-                 sprintf("  flowy(from = layer1, length = -0.8 * d, label = %s)", lab))
+                 "  layer1 <- list(x0 = g$x0 + d, x1 = g$x1 + d, y0 = g$y0 - d, y1 = g$y1 - d)",
+                 sprintf("  flowx(from = layer1, length = 0.8 * d, label = %s)", lab))
              },
              if (length(drawn$between) > 0) paste0("  ", drawn$between),
              "",
-             "  # label the strata: the first at its bottom right, those behind",
-             "  # at the left of the strips they show below, smaller if need be",
-             "  # to fit (before the arrow down the middle into each layer)",
-             sprintf("  fit <- function(label) min(0.8, 0.8 * (%s) / strwidth(label, cex = 0.8))",
-                     if (length(common_between) > 0) "(g$x1 - g$x0) / 2 + d - 2 * pad"
-                     else "g$x1 - g$x0 - 2 * pad"),
-             "  text(g$x1 - pad, g$y0 + pad + lab_h / 2, labels$.strata[[1]], adj = 1, cex = 0.8)",
-             "  text(g$x0 - d + pad, g$y0 - d / 2, \"...\", adj = 0, cex = 0.8)",
-             "  text(g$x0 - 2 * d + pad, g$y0 - 3 * d / 2, labels$.strata[[2]], adj = 0, cex = fit(labels$.strata[[2]]))",
+             "  # label the strata at their bottom left: first, ..., last,",
+             "  # smaller if need be to fit across a box",
+             "  fit <- function(label) min(0.8, 0.8 * (g$x1 - g$x0 - 2 * pad) / strwidth(label, cex = 0.8))",
+             "  text(g$x0 + pad, g$y0 + pad + lab_h / 2, labels$.strata[[1]], adj = 0, cex = fit(labels$.strata[[1]]))",
+             "  text(g$x0 + d + pad, g$y0 - d / 2, \"...\", adj = 0, cex = 0.8)",
+             "  text(g$x0 + 2 * d + pad, g$y0 - 3 * d / 2, labels$.strata[[2]], adj = 0, cex = fit(labels$.strata[[2]]))",
              "",
-             "  extent <- list(x0 = g$x0 - 2 * d, x1 = g$x1, y0 = g$y0 - 2 * d, y1 = g$y1)")
+             "  extent <- list(x0 = g$x0, x1 = g$x1 + 2 * d, y0 = g$y0 - 2 * d, y1 = g$y1)")
   } else   if (stacked) {
     out <- c(out,
              "",
@@ -519,13 +522,13 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
                "  # flows out of every compartment, out of the right of the box"
              },
              if (vertical && stacked) {
-               ## from the front stratum, down its right edge clear of
-               ## the strata behind (offset to the left by d) and of the
-               ## arrow into them
+               ## from the front stratum, down its left edge clear of
+               ## the strata behind (offset to the right by d), labelled
+               ## on the left
                lab <- label(paste(common, collapse = " + "), "out_all")
-               c(sprintf("  out_all <- flowy(from = g, length = -(2 * d + ygap), pos = 1 - d / (2 * (g$x1 - g$x0)), label = %s, label_gap = beside(%s), label_y = g$y0 - 2 * d - ygap / 2)",
+               c(sprintf("  out_all <- flowy(from = g, length = -(2 * d + ygap), pos = d / (2 * (g$x1 - g$x0)), label = %s, label_gap = -beside(%s), label_y = g$y0 - 2 * d - ygap / 2)",
                          lab, lab),
-                 sprintf("  extent$x1 <- max(extent$x1, out_all$x + lgap + strwidth(%s, cex = 0.8))",
+                 sprintf("  extent$x0 <- min(extent$x0, out_all$x - lgap - strwidth(%s, cex = 0.8))",
                          lab))
              } else if (vertical) {
                lab <- label(paste(common, collapse = " + "), "out_all")
@@ -1125,9 +1128,13 @@ flodia_body <- function(variables, flows, dims, infectious, label,
                0.5)
   }
   ## flows between strata leave through the bottom into the next layer
-  ## of a stack
+  ## of a stack (through the right, as laid out horizontally the top,
+  ## when vertical)
   for (v in unique(between$from)) {
-    if (!side_by_side) add_attach(paste0("between_", v), v, "bottom", 0.5)
+    if (!side_by_side) {
+      add_attach(paste0("between_", v), v, if (vertical) "top" else "bottom",
+                 0.5)
+    }
   }
   ## outputs of a compartment hang from its side away from the main row
   comp_outputs <- if (is.null(outputs)) NULL else
@@ -1315,12 +1322,12 @@ flodia_body <- function(variables, flows, dims, infectious, label,
     id <- paste0("between_", v)
     lab <- label(paste(between$rate[between$from == v], collapse = " + "), id)
     if (vertical) {
-      ## out of the left of the box, into the next layer's strip
+      ## out of the right of the box, into the next layer's strip
       between_code <- c(between_code, sprintf(
-        "%s <- flowx(from = g$%s, length = -(g$%s$x0 - g$x0 + d / 2), label = %s, pos = %s, label_gap = %s, label_x = (g$%s$x0 + g$x0) / 2)",
+        "%s <- flowx(from = g$%s, length = g$x1 - g$%s$x1 + d / 2, label = %s, pos = %s, label_gap = %s, label_x = (g$%s$x1 + g$x1) / 2)",
         id, v, v, lab, o$pos(pos[[id]]), o$gap(pos[[id]]), v),
         sprintf(
-          "flowx(from = list(x0 = g$x0 - d, x1 = g$x0 - d, y0 = g$%s$y0 - d, y1 = g$%s$y1 - d), length = -0.8 * d, label = %s, pos = %s, label_gap = %s)",
+          "flowx(from = list(x0 = g$x1 + d, x1 = g$x1 + d, y0 = g$%s$y0 - d, y1 = g$%s$y1 - d), length = 0.8 * d, label = %s, pos = %s, label_gap = %s)",
           v, v, lab, o$pos(pos[[id]]), o$gap(pos[[id]])))
       next
     }

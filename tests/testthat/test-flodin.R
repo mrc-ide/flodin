@@ -738,17 +738,25 @@ test_that("vertically, outflows leave to the left and inflows come from the righ
 })
 
 
-test_that("strata are stacked to the lower left vertically", {
+test_that("vertically, strata are stacked to the lower right, flowing across", {
   code <- eval(bquote(flodin(.(ageing_ode), orientation = "vertical")))
-  expect_match(code, "x0 <- g$x0 - k * d", fixed = TRUE)
-  expect_match(code, "layer1 <- list(x0 = g$x0 - d", fixed = TRUE)
-  expect_match(code, "extent <- list(x0 = g$x0 - 2 * d, x1 = g$x1, y0 = g$y0 - 2 * d, y1 = g$y1)",
+  expect_match(code, "x0 <- g$x0 + k * d", fixed = TRUE)
+  expect_match(code, "between_all <- flowx(from = g, length = 0.8 * d", fixed = TRUE)
+  expect_match(code, "layer1 <- list(x0 = g$x0 + d", fixed = TRUE)
+  expect_match(code, "flowx(from = layer1, length = 0.8 * d", fixed = TRUE)
+  expect_match(code, "extent <- list(x0 = g$x0, x1 = g$x1 + 2 * d, y0 = g$y0 - 2 * d, y1 = g$y1)",
                fixed = TRUE)
   ## strata that would be drawn side by side are stacked instead, with
-  ## each compartment's flow between strata out of the left of the box
-  code <- eval(bquote(flodin(.(ageing_discrete), orientation = "vertical")))
+  ## each compartment's flow between strata out of the right of the box,
+  ## and room at the top so the first lands inside the layers behind
+  code <- eval(bquote(flodin(.(ageing_some), orientation = "vertical")))
   expect_match(code, "layer(2)", fixed = TRUE)
   expect_no_match(code, "g2 <- group(", fixed = TRUE)
+  expect_match(code, "oma = c(pad + lab_h, pad, pad + 0.15, pad)", fixed = TRUE)
+  expect_match(code, "between_S <- flowx(from = g$S, length = g$x1 - g$S$x1 + d / 2",
+               fixed = TRUE)
+  expect_match(code, "flowx(from = list(x0 = g$x1 + d, x1 = g$x1 + d, y0 = g$S$y0 - d",
+               fixed = TRUE)
 })
 
 
@@ -811,10 +819,10 @@ test_that("strata ageing of only some compartments is drawn from each", {
     expect_no_match(code, "between_I", fixed = TRUE)
     expect_no_match(code, "between_all", fixed = TRUE)
   }
-  ## vertically, out of the left of each box into the next layer
-  expect_match(code, "between_S <- flowx(from = g$S, length = -(g$S$x0 - g$x0",
+  ## vertically, out of the right of each box into the next layer
+  expect_match(code, "between_S <- flowx(from = g$S, length = g$x1 - g$S$x1",
                fixed = TRUE)
-  expect_match(code, "between_R <- flowx(from = g$R, length = -(g$R$x0 - g$x0",
+  expect_match(code, "between_R <- flowx(from = g$R, length = g$x1 - g$R$x1",
                fixed = TRUE)
 })
 
@@ -857,15 +865,14 @@ test_that("strata drawn side by side without flows between them show dots", {
 
 test_that("vertically stacked strata labels shrink to fit across a box", {
   code <- eval(bquote(flodin(.(ageing_ode), orientation = "vertical")))
-  ## clear of the ageing arrows down the middle of each layer
-  expect_match(code, "fit <- function(label) min(0.8, 0.8 * ((g$x1 - g$x0) / 2 + d - 2 * pad) / strwidth(label, cex = 0.8))",
+  expect_match(code, "fit <- function(label) min(0.8, 0.8 * (g$x1 - g$x0 - 2 * pad) / strwidth(label, cex = 0.8))",
                fixed = TRUE)
-  expect_match(code, "text(g$x0 - 2 * d + pad, g$y0 - 3 * d / 2, labels$.strata[[2]], adj = 0, cex = fit(labels$.strata[[2]]))",
+  expect_match(code, "text(g$x0 + 2 * d + pad, g$y0 - 3 * d / 2, labels$.strata[[2]], adj = 0, cex = fit(labels$.strata[[2]]))",
                fixed = TRUE)
-  ## deaths leave down the right edge, clear of the layers and ageing
-  expect_match(code, "out_all <- flowy(from = g, length = -(2 * d + ygap), pos = 1 - d / (2 * (g$x1 - g$x0))",
+  ## deaths leave down the left edge, clear of the layers behind
+  expect_match(code, "out_all <- flowy(from = g, length = -(2 * d + ygap), pos = d / (2 * (g$x1 - g$x0))",
                fixed = TRUE)
-  expect_match(code, "extent$x1 <- max(extent$x1, out_all$x + lgap + strwidth(rates$out_all, cex = 0.8))",
+  expect_match(code, "extent$x0 <- min(extent$x0, out_all$x - lgap - strwidth(rates$out_all, cex = 0.8))",
                fixed = TRUE)
   ## with only some compartments ageing, from the side, the whole strip
   code <- eval(bquote(flodin(.(ageing_some), orientation = "vertical")))
