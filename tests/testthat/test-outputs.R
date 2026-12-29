@@ -211,7 +211,8 @@ test_that("outputs of two flows, two compartments and an import each get lines",
   ## the import comes in from the left, and so does its output
   expect_match(code, "output_imports <- flowx(from = at(in_I$x, in_I$y), length = -xgap / 3",
                fixed = TRUE)
-  expect_match(code, "x0 = min(S$x0, E$x0, I$x0, R$x0, V$x0, output_imports$x0 - lgap)",
+  ## with room for its label's width
+  expect_match(code, "output_imports$x0 - lgap - strwidth(labels$imports, cex = 0.8)",
                fixed = TRUE)
 
   code <- eval(bquote(flodin(.(outputs_spread), outputs = TRUE,

@@ -366,9 +366,10 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
     note_code <- c(
       "",
       "  # explain how rates relate to the time step",
-      sprintf("  text(extent$x0, extent$y0 - 0.1, %s, adj = c(0, 1), cex = 0.6)",
-              deparse(note, width.cutoff = 500L)),
-      "  extent$y0 <- extent$y0 - 0.25")
+      sprintf("  note <- %s", deparse(note, width.cutoff = 500L)),
+      "  text(extent$x0, extent$y0 - 0.1, note, adj = c(0, 1), cex = 0.6)",
+      "  extent$y0 <- extent$y0 - 0.25",
+      "  extent$x1 <- max(extent$x1, extent$x0 + strwidth(note, cex = 0.6))")
   }
 
   if (is.null(strata) && length(common) == 0) {
@@ -438,10 +439,15 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
              },
              if (length(drawn$between) > 0) paste0("  ", drawn$between),
              "",
-             "  # label the strata at their bottom right: first, ..., last",
+             "  # label the strata: the first at its bottom right, those behind",
+             "  # at the left of the strips they show below, smaller if need be",
+             "  # to fit (before the arrow down the middle into each layer)",
+             sprintf("  fit <- function(label) min(0.8, 0.8 * (%s) / strwidth(label, cex = 0.8))",
+                     if (length(common_between) > 0) "(g$x1 - g$x0) / 2 + d - 2 * pad"
+                     else "g$x1 - g$x0 - 2 * pad"),
              "  text(g$x1 - pad, g$y0 + pad + lab_h / 2, labels$.strata[[1]], adj = 1, cex = 0.8)",
-             "  text(g$x1 - d - pad, g$y0 - d / 2, \"...\", adj = 1, cex = 0.8)",
-             "  text(g$x1 - 2 * d - pad, g$y0 - 3 * d / 2, labels$.strata[[2]], adj = 1, cex = 0.8)",
+             "  text(g$x0 - d + pad, g$y0 - d / 2, \"...\", adj = 0, cex = 0.8)",
+             "  text(g$x0 - 2 * d + pad, g$y0 - 3 * d / 2, labels$.strata[[2]], adj = 0, cex = fit(labels$.strata[[2]]))",
              "",
              "  extent <- list(x0 = g$x0 - 2 * d, x1 = g$x1, y0 = g$y0 - 2 * d, y1 = g$y1)")
   } else   if (stacked) {
@@ -513,10 +519,14 @@ flodia_code <- function(variables, flows, dims, common, infectious, note,
                "  # flows out of every compartment, out of the right of the box"
              },
              if (vertical && stacked) {
-               ## from the front stratum, past the strata behind
+               ## from the front stratum, down its right edge clear of
+               ## the strata behind (offset to the left by d) and of the
+               ## arrow into them
                lab <- label(paste(common, collapse = " + "), "out_all")
-               sprintf("  out_all <- flowy(from = g, length = -(2 * d + ygap), label = %s, label_gap = beside(%s), label_y = g$y0 - 2 * d - ygap / 2)",
-                       lab, lab)
+               c(sprintf("  out_all <- flowy(from = g, length = -(2 * d + ygap), pos = 1 - d / (2 * (g$x1 - g$x0)), label = %s, label_gap = beside(%s), label_y = g$y0 - 2 * d - ygap / 2)",
+                         lab, lab),
+                 sprintf("  extent$x1 <- max(extent$x1, out_all$x + lgap + strwidth(%s, cex = 0.8))",
+                         lab))
              } else if (vertical) {
                lab <- label(paste(common, collapse = " + "), "out_all")
                sprintf("  out_all <- flowy(from = g, length = -ygap, label = %s, label_gap = beside(%s))",
@@ -573,12 +583,14 @@ output_code <- function(id, x, y, dir, label) {
       code = c(
         sprintf("%s <- flowx(from = %s, length = -xgap / 3, arr_lty = 2, arr_width = 0)", id, at),
         sprintf("text(%s$x0 - lgap, %s$y, %s, adj = c(1, 0.5), cex = 0.8)", id, id, label)),
-      extent = sprintf("%s$x0 - lgap", id), side = "x0", fn = "min"),
+      extent = sprintf("%s$x0 - lgap - strwidth(%s, cex = 0.8)", id, label),
+      side = "x0", fn = "min"),
     right = list(
       code = c(
         sprintf("%s <- flowx(from = %s, length = xgap / 3, arr_lty = 2, arr_width = 0)", id, at),
         sprintf("text(%s$x1 + lgap, %s$y, %s, adj = c(0, 0.5), cex = 0.8)", id, id, label)),
-      extent = sprintf("%s$x1 + lgap", id), side = "x1", fn = "max"))
+      extent = sprintf("%s$x1 + lgap + strwidth(%s, cex = 0.8)", id, label),
+      side = "x1", fn = "max"))
 }
 
 
@@ -750,6 +762,10 @@ side_strata_code <- function(dims, direction, label, common_between, between,
     xs <- c(if (length(common_between) > 0) "g1$x",
             if (length(between$from) > 0)
               paste0("g1$", unique(between$from), "$x"))
+    ## or in the middle, for strata not linked by flows
+    if (length(xs) == 0) {
+      xs <- "g1$x"
+    }
     ret <- c(ret, sprintf(
       "  text(%s, (%s$y0 + %s$y1) / 2, \"...\", srt = 90)",
       xs, g[[dots]], g[[dots + 1]]))
@@ -824,7 +840,7 @@ reserved_names <- c(
   "r", "xgap", "ygap", "lgap", "pad", "lab_h", "labels", "rates",
   "palette", "col", "extent", "g", "d", "h", "gap", "lab_x", "layer",
   "layer1", "stratum", "compartments", "strata", "between_all", "out_all",
-  "at", "beside")
+  "at", "beside", "fit", "note")
 
 
 check_compartment_names <- function(variables, call = NULL) {

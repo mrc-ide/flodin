@@ -846,3 +846,29 @@ test_that("with deaths from every compartment, imports come from outside the box
   skip_if_not_installed("flodia")
   expect_no_error(flodia::flodia_null(flodin_function(code)))
 })
+
+
+test_that("strata drawn side by side without flows between them show dots", {
+  code <- eval(bquote(flodin(.(seir_age_greek), strata_layout = "side")))
+  expect_match(code, 'text(g1$x, (g2$y0 + g3$y1) / 2, "...", srt = 90)',
+               fixed = TRUE)
+})
+
+
+test_that("vertically stacked strata labels shrink to fit across a box", {
+  code <- eval(bquote(flodin(.(ageing_ode), orientation = "vertical")))
+  ## clear of the ageing arrows down the middle of each layer
+  expect_match(code, "fit <- function(label) min(0.8, 0.8 * ((g$x1 - g$x0) / 2 + d - 2 * pad) / strwidth(label, cex = 0.8))",
+               fixed = TRUE)
+  expect_match(code, "text(g$x0 - 2 * d + pad, g$y0 - 3 * d / 2, labels$.strata[[2]], adj = 0, cex = fit(labels$.strata[[2]]))",
+               fixed = TRUE)
+  ## deaths leave down the right edge, clear of the layers and ageing
+  expect_match(code, "out_all <- flowy(from = g, length = -(2 * d + ygap), pos = 1 - d / (2 * (g$x1 - g$x0))",
+               fixed = TRUE)
+  expect_match(code, "extent$x1 <- max(extent$x1, out_all$x + lgap + strwidth(rates$out_all, cex = 0.8))",
+               fixed = TRUE)
+  ## with only some compartments ageing, from the side, the whole strip
+  code <- eval(bquote(flodin(.(ageing_some), orientation = "vertical")))
+  expect_match(code, "fit <- function(label) min(0.8, 0.8 * (g$x1 - g$x0 - 2 * pad) / strwidth(label, cex = 0.8))",
+               fixed = TRUE)
+})

@@ -1,3 +1,10 @@
 url: https://mrc-ide.github.io/flodin
 template:
   bootstrap: 5
+
+articles:
+- title: Articles
+  navbar: ~
+  contents:
+  - articles/seir
+  - articles/gallery

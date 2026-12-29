@@ -12,6 +12,15 @@
   as written rather than as odin2's internal `OdinReduce(...)` call.
 * A model with no flows between its compartments draws them unconnected,
   rather than failing.
+* Strata drawn side by side with no flows between them show dots for the
+  strata not drawn, as linked ones do.
+* Vertically stacked strata: the labels of the layers behind sit at the left
+  of their strips, shrunk if need be to fit, and deaths leave down the right
+  edge of the front stratum rather than through the layers behind.
+* The diagram's extent takes in the width of output labels drawn to the side
+  and of the discrete-time note.
+* Two articles on the package website: a walk through flodin's features with
+  an SEIR model, and a gallery of the models flodin is tested against.
 
 # flodin 0.0.4
 
