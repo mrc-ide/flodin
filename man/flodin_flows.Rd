@@ -47,6 +47,10 @@ that is only added is an inflow (e.g. birth);
 multiplied out (\code{-sigma * E - mu * E}) when that lets part of it
 pair with an inflow (\code{sigma * E}), so it is found as it would be if
 the terms had been written separately;
+\item a term holding a gain and a loss in one product,
+\code{I * (beta * S / N - gamma)}, is multiplied out too
+(\code{I * beta * S / N - I * gamma}) when a piece is the other end of
+a flow; see \code{\link[=flodin_structure]{flodin_structure()}} for when;
 \item an outflow that is shared between several compartments is a split,
 recognised either because each inflow is the outflow multiplied by
 a fraction (\code{-sigma * E} into \code{p * sigma * E} and

@@ -1,3 +1,20 @@
+# flodin 0.0.6
+
+* New `flodin_structure()` returns the reading of a model that `flodin_flows()`
+  and `flodin()` are built on: every term of each compartment's equation as
+  written (array indices included), the index-free string it is paired on, the
+  flow it belongs to, and the flows with the compartments their rates depend
+  on. It is for other packages that need to read a model the same way; R0din
+  uses it to split a model into new infections and other transitions.
+* A term holding a gain and a loss in one product, `I * (beta * S / N - gamma)`,
+  is multiplied out into `I * beta * S / N` and `- I * gamma`, so the infection
+  and the recovery are found as the flows they are. Before, it was drawn as an
+  inflow from outside the model, with no flow from S to I or from I to R. A sum
+  that scales a flow rather than holding two, such as
+  `(1 - eff) * beta * V * I / N` or `(beta - red) * V * I / N`, is left as
+  written.
+* A term that is zero (`deriv(R) <- 0`) is no longer read as an inflow.
+
 # flodin 0.0.5
 
 * `flodin(orientation = "vertical")` lays the diagram out with the main chain
