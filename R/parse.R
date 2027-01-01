@@ -40,22 +40,6 @@ odin_read_variables <- function(dat) {
 }
 
 
-## An expression with odin2's rewriting of reductions undone:
-## sum(I) in an equation becomes
-## OdinReduce(fn = "sum", what = "I", index = NULL, expr = sum(I)),
-## which keeps the original as `expr`
-odin_unreduce <- function(expr) {
-  if (!is.call(expr)) {
-    return(expr)
-  }
-  if (identical(expr[[1]], as.name("OdinReduce")) && !is.null(expr$expr)) {
-    return(expr$expr)
-  }
-  expr[] <- lapply(as.list(expr), odin_unreduce)
-  expr
-}
-
-
 ## The equations that move people between compartments: update() for
 ## discrete-time models, deriv() for continuous-time ones.
 odin_compartment_equations <- function(dat) {
