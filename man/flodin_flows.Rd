@@ -47,11 +47,19 @@ that is only added is an inflow (e.g. birth);
 multiplied out (\code{-sigma * E - mu * E}) when that lets part of it
 pair with an inflow (\code{sigma * E}), so it is found as it would be if
 the terms had been written separately;
+\item a term holding a gain and a loss in one product,
+\code{I * (beta * S / N - gamma)}, is multiplied out too
+(\code{I * beta * S / N - I * gamma}) when a piece is the other end of
+a flow; see \code{\link[=flodin_structure]{flodin_structure()}} for when;
 \item an outflow that is shared between several compartments is a split,
 recognised either because each inflow is the outflow multiplied by
 a fraction (\code{-sigma * E} into \code{p * sigma * E} and
 \code{(1 - p) * sigma * E}), or because each inflow is computed from the
-outflow (\code{n_ED <- Binomial(n_E, p)}, \code{n_EA <- n_E - n_ED}).
+outflow (\code{n_ED <- Binomial(n_E, p)}, \code{n_EA <- n_E - n_ED}). The
+inflows have to add up to the outflow. A multiple of an outflow
+that isn't part of it, such as births to infected mothers
+\code{q * mu * I} beside deaths \code{mu * I}, stays an inflow, and the
+outflow an outflow.
 }
 
 Array indices are dropped, so each array is a single compartment.

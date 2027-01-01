@@ -12,11 +12,19 @@
 ##'   multiplied out (`-sigma * E - mu * E`) when that lets part of it
 ##'   pair with an inflow (`sigma * E`), so it is found as it would be if
 ##'   the terms had been written separately;
+##' * a term holding a gain and a loss in one product,
+##'   `I * (beta * S / N - gamma)`, is multiplied out too
+##'   (`I * beta * S / N - I * gamma`) when a piece is the other end of
+##'   a flow; see [flodin_structure()] for when;
 ##' * an outflow that is shared between several compartments is a split,
 ##'   recognised either because each inflow is the outflow multiplied by
 ##'   a fraction (`-sigma * E` into `p * sigma * E` and
 ##'   `(1 - p) * sigma * E`), or because each inflow is computed from the
-##'   outflow (`n_ED <- Binomial(n_E, p)`, `n_EA <- n_E - n_ED`).
+##'   outflow (`n_ED <- Binomial(n_E, p)`, `n_EA <- n_E - n_ED`). The
+##'   inflows have to add up to the outflow. A multiple of an outflow
+##'   that isn't part of it, such as births to infected mothers
+##'   `q * mu * I` beside deaths `mu * I`, stays an inflow, and the
+##'   outflow an outflow.
 ##'
 ##' Array indices are dropped, so each array is a single compartment.
 ##'
@@ -64,8 +72,8 @@ flodin_flows <- function(expr, input_type = NULL) {
 }
 
 
-model_flows <- function(dat) {
-  terms <- model_terms(dat)
+model_flows <- function(dat, rows = equation_terms(dat)) {
+  terms <- model_terms(rows)
   out <- terms$out
   inn <- terms$inn
 
@@ -108,14 +116,16 @@ model_flows <- function(dat) {
 }
 
 
-## The signed terms of the compartment equations, split into
-## subtracted (`out`) and added (`inn`), with grouped outflows
-## multiplied out where that lets them pair
-model_terms <- function(dat) {
-  terms <- compartment_terms(dat)
-  out <- terms[terms$sign < 0, ]
-  inn <- terms[terms$sign > 0, ]
-  list(out = expand_grouped_outflows(out, inn), inn = inn)
+## The signed terms of the compartments, with array indices dropped so
+## that each array is one compartment, split into subtracted (`out`)
+## and added (`inn`). `rows` are the terms of each equation, already
+## multiplied out where that lets them pair (see equation_terms())
+model_terms <- function(rows) {
+  terms <- rows[!rows$carry_over, c("var", "sign", "term")]
+  ## a compartment written as several equations over index ranges
+  ## (e.g. S[1] and S[2:n_age]) repeats its terms
+  terms <- terms[!duplicated(terms), ]
+  list(out = terms[terms$sign < 0, ], inn = terms[terms$sign > 0, ])
 }
 
 
@@ -134,7 +144,7 @@ model_counters <- function(dat) {
   if (length(dat$variables) < 2) {
     return(list())
   }
-  terms <- model_terms(dat)
+  terms <- model_terms(equation_terms(dat))
   inn <- terms$inn
   read <- odin_read_variables(dat)
   reset <- odin_zero_every(dat)
@@ -225,100 +235,6 @@ flow_row <- function(from, to, term) {
 }
 
 
-## One row per signed additive term of each compartment equation
-compartment_terms <- function(dat) {
-  is_discrete <- dat$time == "discrete"
-  ret <- lapply(odin_compartment_equations(dat), function(eq) {
-    name <- eq$lhs$name
-    terms <- additive_terms(strip_index(odin_unreduce(eq$rhs$expr)))
-    ret <- data.frame(
-      var = rep(name, length(terms)),
-      sign = vapply(terms, function(x) x$sign, numeric(1)),
-      term = vapply(terms, function(x) deparse_str(x$expr), ""))
-    if (is_discrete) {
-      ## update(S) <- S - n: the leading S is the current state, not a flow
-      ret <- ret[!(ret$term == name & ret$sign > 0), ]
-    }
-    ret
-  })
-  ## a compartment written as several equations over index ranges
-  ## (e.g. S[1] and S[2:n_age]) repeats its terms
-  ret <- do.call(rbind, ret)
-  ret[!duplicated(ret[c("var", "sign", "term")]), ]
-}
-
-
-## An outflow with its rates grouped, -(sigma + mu) * E, is split into
-## one term per rate, -sigma * E - mu * E, when one of them is an
-## inflow elsewhere (sigma * E into I), or part of a split
-## (p * sigma * E), so that it pairs as if the model had been written
-## with the terms separate. A term that pairs as written, e.g.
-## beta * S * (I + A) / N, is left alone. A piece that matches an
-## inflow takes that inflow's term, so `sigma * E` pairs however the
-## product is ordered.
-expand_grouped_outflows <- function(out, inn) {
-  unpaired <- inn[!(inn$term %in% out$term), ]
-  if (nrow(out) == 0 || nrow(unpaired) == 0) {
-    return(out)
-  }
-  unpaired_factors <- lapply(unpaired$term, factor_strings)
-  rows <- lapply(seq_len(nrow(out)), function(i) {
-    row <- out[i, ]
-    if (row$term %in% inn$term) {
-      return(row)
-    }
-    pieces <- grouped_rate_pieces(row$term)
-    if (is.null(pieces)) {
-      return(row)
-    }
-    found <- FALSE
-    terms <- vapply(pieces, function(p) {
-      fp <- list(num = vapply(p$num, deparse_str, ""),
-                 den = vapply(p$den, deparse_str, ""))
-      for (j in seq_along(unpaired_factors)) {
-        fi <- unpaired_factors[[j]]
-        if (multiset_within(fp$num, fi$num) &&
-            multiset_within(fp$den, fi$den)) {
-          found <<- TRUE
-          if (length(fp$num) == length(fi$num) &&
-              length(fp$den) == length(fi$den)) {
-            return(unpaired$term[[j]])
-          }
-        }
-      }
-      deparse_str(product_build(p))
-    }, "")
-    if (!found) {
-      return(row)
-    }
-    data.frame(var = row$var, sign = row$sign, term = terms)
-  })
-  ret <- do.call(rbind, rows)
-  rownames(ret) <- NULL
-  ret
-}
-
-
-## The products a term expands to when its first factor that is a sum
-## of positive terms is multiplied out, rate first: (sigma + mu) * E
-## gives sigma * E and mu * E, as lists of numerator and denominator
-## factors. NULL if no factor is such a sum.
-grouped_rate_pieces <- function(term) {
-  parts <- product_parts(str2lang(term))
-  sums <- lapply(parts$num, additive_terms)
-  k <- Position(function(s) {
-    length(s) > 1 && all(vapply(s, function(x) x$sign > 0, TRUE))
-  }, sums)
-  if (is.na(k)) {
-    return(NULL)
-  }
-  lapply(sums[[k]], function(s) {
-    p <- product_parts(s$expr)
-    list(num = c(p$num, parts$num[-k]), den = c(p$den, parts$den))
-  })
-}
-
-
 ## Split an expression into signed additive terms
 additive_terms <- function(expr, sign = 1) {
   expr <- drop_parens(expr)
@@ -361,8 +277,9 @@ product_build <- function(parts) {
     return(parts$num[[1]])
   }
   wrap <- function(x) {
-    if (is.call(x) && length(x) == 3 &&
-        as.character(x[[1]]) %in% c("+", "-", "*", "/")) {
+    if (is_call_to(x, "if") ||
+        (is.call(x) && length(x) == 3 && is.name(x[[1]]) &&
+           as.character(x[[1]]) %in% c("+", "-", "*", "/"))) {
       call("(", x)
     } else {
       x
@@ -415,30 +332,105 @@ multiset_remove <- function(a, b) {
 }
 
 
-## Match unmatched inflows to an unmatched outflow they are a fraction of
+## Match unmatched inflows to an unmatched outflow they are a fraction of.
+##
+## The inflows matched to an outflow are a split of it only if together
+## they account for all of it. An inflow can be a multiple of an outflow
+## without being part of it: births to infected mothers, q * mu * I,
+## beside deaths, mu * I, are not people leaving I. So are two for every
+## one that leaves, 2 * sigma * E. Those stay an inflow and an outflow,
+## as they are written
 resolve_splits <- function(flows, dat) {
   outs <- which(is.na(flows$to))
   ins <- which(is.na(flows$from))
-  matched_out <- integer()
+  part_of <- rep(NA_integer_, nrow(flows))
+  frac <- rep(NA_character_, nrow(flows))
   resolved <- rep(TRUE, nrow(flows))
   for (i in ins) {
     for (o in outs) {
-      frac <- split_fraction(flows$term[[i]], flows$term[[o]], dat)
-      if (!is.null(frac)) {
-        flows$from[[i]] <- flows$from[[o]]
-        flows$frac[[i]] <- frac$value
-        flows$term[[i]] <- flows$term[[o]]
-        resolved[[i]] <- frac$resolved
-        matched_out <- c(matched_out, o)
+      f <- split_fraction(flows$term[[i]], flows$term[[o]], dat)
+      if (!is.null(f)) {
+        part_of[[i]] <- o
+        frac[[i]] <- f$value
+        resolved[[i]] <- f$resolved
         break
       }
     }
   }
+  for (o in unique(part_of[!is.na(part_of)])) {
+    i <- which(part_of == o)
+    if (!split_complete(flows$term[i], flows$term[[o]], dat)) {
+      part_of[i] <- NA
+    }
+  }
+  i <- which(!is.na(part_of))
+  flows$from[i] <- flows$from[part_of[i]]
+  flows$frac[i] <- frac[i]
+  flows$term[i] <- flows$term[part_of[i]]
   flows <- complement_fractions(flows, resolved)
-  if (length(matched_out) > 0) {
-    flows <- flows[-unique(matched_out), ]
+  if (length(i) > 0) {
+    flows <- flows[-unique(part_of[i]), ]
   }
   flows
+}
+
+
+## Do the inflows `terms_in` add up to the outflow `term_out`? As
+## p * sigma * E and (1 - p) * sigma * E do to sigma * E, or n_ED and
+## n_EA to n_E where n_EA <- n_E - n_ED. Checked by evaluating both sides
+## at a few arbitrary values of everything they depend on, which is
+## enough to tell an identity from a coincidence
+split_complete <- function(terms_in, term_out, dat) {
+  all(vapply(1:3, function(k) {
+    value <- term_evaluator(dat, k)
+    total <- tryCatch(
+      c(sum(vapply(terms_in, function(t) value(str2lang(t)), 1)),
+        value(str2lang(term_out))),
+      error = function(e) c(NA_real_, NA_real_))
+    all(is.finite(total)) &&
+      abs(total[[1]] - total[[2]]) <= 1e-8 * max(1, abs(total[[2]]))
+  }, TRUE))
+}
+
+
+## A function giving the value of an index-free expression. A name that
+## an equation defines has that equation's value (a stochastic draw has
+## its expectation); any other, and any equation that can't be evaluated
+## this way (a parameter, an interpolation, a function not listed here),
+## has an arbitrary value, the same wherever the name is used and
+## different for each `k`
+term_evaluator <- function(dat, k) {
+  env <- list2env(c(
+    mget(c("+", "-", "*", "/", "^", "(", "exp", "log", "expm1", "log1p",
+           "sqrt", "abs", "min", "max", "sum", "if", "<", ">", "<=", ">=",
+           "==", "!=", "&&", "||", "!", "floor", "ceiling", "round", "%%",
+           "%/%"),
+         envir = baseenv()),
+    list(Binomial = function(size, prob) size * prob,
+         Poisson = function(lambda) lambda)),
+    parent = emptyenv())
+  known <- list()
+  arbitrary <- function(name) {
+    ## between 0.1 and 0.9, so that 1 - p and a / b are well behaved
+    0.1 + (sum(utf8ToInt(name)) * 0.618 + k * 0.137) %% 0.8
+  }
+  lookup <- function(name, seen) {
+    if (is.null(known[[name]])) {
+      rhs <- if (name %in% seen) NULL else odin_equation_rhs(dat, name)
+      known[[name]] <<- if (is.null(rhs)) {
+        arbitrary(name)
+      } else {
+        tryCatch(evaluate(rhs, c(seen, name)),
+                 error = function(e) arbitrary(name))
+      }
+    }
+    known[[name]]
+  }
+  evaluate <- function(expr, seen) {
+    values <- lapply(stats::setNames(nm = all.vars(expr)), lookup, seen)
+    as.numeric(eval(expr, list2env(values, parent = env)))[[1]]
+  }
+  function(expr) evaluate(expr, character())
 }
 
 
