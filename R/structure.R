@@ -55,9 +55,10 @@
 ##'     * `frac`: for an added term that is part of a split, the
 ##'       fraction of the outflow from `from` that it is; otherwise
 ##'       `NA`. A split is inferred from the term being a multiple of an
-##'       outflow (`p * sigma * E` of `sigma * E`), so an inflow in
-##'       proportion to an outflow, such as births to infected mothers
-##'       `p * mu * I` beside deaths `mu * I`, reads as one too
+##'       outflow (`p * sigma * E` of `sigma * E`), and only where the
+##'       pieces add up to the outflow. An inflow in proportion to an
+##'       outflow that isn't part of it, such as births to infected
+##'       mothers `p * mu * I` beside deaths `mu * I`, is an inflow
 ##'     * `expanded_from`: for a term that was multiplied out, the term
 ##'       it was part of as written; otherwise `NA`
 ##' * `flows`: the flows, as returned by [flodin_flows()], with one more

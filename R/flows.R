@@ -20,7 +20,11 @@
 ##'   recognised either because each inflow is the outflow multiplied by
 ##'   a fraction (`-sigma * E` into `p * sigma * E` and
 ##'   `(1 - p) * sigma * E`), or because each inflow is computed from the
-##'   outflow (`n_ED <- Binomial(n_E, p)`, `n_EA <- n_E - n_ED`).
+##'   outflow (`n_ED <- Binomial(n_E, p)`, `n_EA <- n_E - n_ED`). The
+##'   inflows have to add up to the outflow. A multiple of an outflow
+##'   that isn't part of it, such as births to infected mothers
+##'   `q * mu * I` beside deaths `mu * I`, stays an inflow, and the
+##'   outflow an outflow.
 ##'
 ##' Array indices are dropped, so each array is a single compartment.
 ##'
@@ -328,30 +332,105 @@ multiset_remove <- function(a, b) {
 }
 
 
-## Match unmatched inflows to an unmatched outflow they are a fraction of
+## Match unmatched inflows to an unmatched outflow they are a fraction of.
+##
+## The inflows matched to an outflow are a split of it only if together
+## they account for all of it. An inflow can be a multiple of an outflow
+## without being part of it: births to infected mothers, q * mu * I,
+## beside deaths, mu * I, are not people leaving I. So are two for every
+## one that leaves, 2 * sigma * E. Those stay an inflow and an outflow,
+## as they are written
 resolve_splits <- function(flows, dat) {
   outs <- which(is.na(flows$to))
   ins <- which(is.na(flows$from))
-  matched_out <- integer()
+  part_of <- rep(NA_integer_, nrow(flows))
+  frac <- rep(NA_character_, nrow(flows))
   resolved <- rep(TRUE, nrow(flows))
   for (i in ins) {
     for (o in outs) {
-      frac <- split_fraction(flows$term[[i]], flows$term[[o]], dat)
-      if (!is.null(frac)) {
-        flows$from[[i]] <- flows$from[[o]]
-        flows$frac[[i]] <- frac$value
-        flows$term[[i]] <- flows$term[[o]]
-        resolved[[i]] <- frac$resolved
-        matched_out <- c(matched_out, o)
+      f <- split_fraction(flows$term[[i]], flows$term[[o]], dat)
+      if (!is.null(f)) {
+        part_of[[i]] <- o
+        frac[[i]] <- f$value
+        resolved[[i]] <- f$resolved
         break
       }
     }
   }
+  for (o in unique(part_of[!is.na(part_of)])) {
+    i <- which(part_of == o)
+    if (!split_complete(flows$term[i], flows$term[[o]], dat)) {
+      part_of[i] <- NA
+    }
+  }
+  i <- which(!is.na(part_of))
+  flows$from[i] <- flows$from[part_of[i]]
+  flows$frac[i] <- frac[i]
+  flows$term[i] <- flows$term[part_of[i]]
   flows <- complement_fractions(flows, resolved)
-  if (length(matched_out) > 0) {
-    flows <- flows[-unique(matched_out), ]
+  if (length(i) > 0) {
+    flows <- flows[-unique(part_of[i]), ]
   }
   flows
+}
+
+
+## Do the inflows `terms_in` add up to the outflow `term_out`? As
+## p * sigma * E and (1 - p) * sigma * E do to sigma * E, or n_ED and
+## n_EA to n_E where n_EA <- n_E - n_ED. Checked by evaluating both sides
+## at a few arbitrary values of everything they depend on, which is
+## enough to tell an identity from a coincidence
+split_complete <- function(terms_in, term_out, dat) {
+  all(vapply(1:3, function(k) {
+    value <- term_evaluator(dat, k)
+    total <- tryCatch(
+      c(sum(vapply(terms_in, function(t) value(str2lang(t)), 1)),
+        value(str2lang(term_out))),
+      error = function(e) c(NA_real_, NA_real_))
+    all(is.finite(total)) &&
+      abs(total[[1]] - total[[2]]) <= 1e-8 * max(1, abs(total[[2]]))
+  }, TRUE))
+}
+
+
+## A function giving the value of an index-free expression. A name that
+## an equation defines has that equation's value (a stochastic draw has
+## its expectation); any other, and any equation that can't be evaluated
+## this way (a parameter, an interpolation, a function not listed here),
+## has an arbitrary value, the same wherever the name is used and
+## different for each `k`
+term_evaluator <- function(dat, k) {
+  env <- list2env(c(
+    mget(c("+", "-", "*", "/", "^", "(", "exp", "log", "expm1", "log1p",
+           "sqrt", "abs", "min", "max", "sum", "if", "<", ">", "<=", ">=",
+           "==", "!=", "&&", "||", "!", "floor", "ceiling", "round", "%%",
+           "%/%"),
+         envir = baseenv()),
+    list(Binomial = function(size, prob) size * prob,
+         Poisson = function(lambda) lambda)),
+    parent = emptyenv())
+  known <- list()
+  arbitrary <- function(name) {
+    ## between 0.1 and 0.9, so that 1 - p and a / b are well behaved
+    0.1 + (sum(utf8ToInt(name)) * 0.618 + k * 0.137) %% 0.8
+  }
+  lookup <- function(name, seen) {
+    if (is.null(known[[name]])) {
+      rhs <- if (name %in% seen) NULL else odin_equation_rhs(dat, name)
+      known[[name]] <<- if (is.null(rhs)) {
+        arbitrary(name)
+      } else {
+        tryCatch(evaluate(rhs, c(seen, name)),
+                 error = function(e) arbitrary(name))
+      }
+    }
+    known[[name]]
+  }
+  evaluate <- function(expr, seen) {
+    values <- lapply(stats::setNames(nm = all.vars(expr)), lookup, seen)
+    as.numeric(eval(expr, list2env(values, parent = env)))[[1]]
+  }
+  function(expr) evaluate(expr, character())
 }
 
 

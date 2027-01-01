@@ -14,6 +14,12 @@
   `(1 - eff) * beta * V * I / N` or `(beta - red) * V * I / N`, is left as
   written.
 * A term that is zero (`deriv(R) <- 0`) is no longer read as an inflow.
+* An outflow is only read as split between compartments when the inflows add
+  up to it, as `p * sigma * E` and `(1 - p) * sigma * E` do to `sigma * E`.
+  Before, any inflow that was a multiple of an outflow was drawn as part of
+  it, and the outflow removed: births to infected mothers, `q * mu * I`, were
+  drawn as a flow out of I in place of the deaths `mu * I`. Now those are an
+  inflow and an outflow, as written.
 
 # flodin 0.0.5
 

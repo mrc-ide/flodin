@@ -305,3 +305,175 @@ test_that("a product holding an if is rebuilt with it in brackets", {
   expect_equal(eval(str2lang(deparse_str(product_build(p))),
                     list(a = 1, b = 2, c = 3, x = 5)), 10)
 })
+
+
+test_that("a split has to account for the whole outflow", {
+  ## p and 1 - p; and p and q where q is defined as 1 - p
+  whole <- flodin_flows({
+    deriv(S) <- -beta * S * I
+    deriv(E) <- beta * S * I - sigma * E
+    deriv(I) <- p * sigma * E - gamma * I
+    deriv(A) <- q * sigma * E - gamma * A
+    initial(S) <- 1
+    initial(E) <- 0
+    initial(I) <- 0
+    initial(A) <- 0
+    q <- 1 - p
+    p <- parameter(0.6)
+    beta <- parameter(0.5)
+    sigma <- parameter(0.2)
+    gamma <- parameter(0.25)
+  })
+  split <- whole[!is.na(whole$frac), ]
+  expect_equal(split$from, c("E", "E"))
+  expect_equal(split$to, c("I", "A"))
+  expect_equal(split$frac, c("p", "q"))
+  expect_false(any(whole$from %in% "E" & is.na(whole$to)))
+
+  ## births to infected mothers are in proportion to deaths, but aren't
+  ## people leaving I
+  vertical <- flodin_flows({
+    deriv(S) <- b * S - beta * S * I - mu * S
+    deriv(I) <- beta * S * I - mu * I
+    deriv(J) <- q * mu * I - mu * J
+    initial(S) <- 1
+    initial(I) <- 0
+    initial(J) <- 0
+    b <- parameter(0.05)
+    q <- parameter(0.3)
+    beta <- parameter(0.5)
+    mu <- parameter(0.05)
+  })
+  expect_true(all(is.na(vertical$frac)))
+  births <- vertical[vertical$term == "q * mu * I", ]
+  expect_equal(births$from, NA_character_)
+  expect_equal(births$to, "J")
+  deaths <- vertical[vertical$term == "mu * I", ]
+  expect_equal(deaths$from, "I")
+  expect_equal(deaths$to, NA_character_)
+
+  ## nor are two for every one that leaves, or fractions that fall short
+  for (code in list(
+    quote({
+      deriv(L) <- -sigma * L
+      deriv(A) <- 2 * sigma * L - mu * A
+      initial(L) <- 1
+      initial(A) <- 0
+      sigma <- parameter(0.2)
+      mu <- parameter(0.1)
+    }),
+    quote({
+      deriv(L) <- -sigma * L
+      deriv(A) <- p * sigma * L - mu * A
+      deriv(B) <- r * sigma * L - mu * B
+      initial(L) <- 1
+      initial(A) <- 0
+      initial(B) <- 0
+      p <- parameter(0.2)
+      r <- parameter(0.3)
+      sigma <- parameter(0.2)
+      mu <- parameter(0.1)
+    }))) {
+    f <- flodin_flows(!!code)
+    expect_true(all(is.na(f$frac)))
+    expect_equal(f$to[f$from %in% "L"], NA_character_)
+    expect_equal(f$term[f$from %in% "L"], "sigma * L")
+  }
+
+  ## the terms say the same
+  s <- flodin_structure({
+    deriv(S) <- b * S - beta * S * I - mu * S
+    deriv(I) <- beta * S * I - mu * I
+    deriv(J) <- q * mu * I - mu * J
+    initial(S) <- 1
+    initial(I) <- 0
+    initial(J) <- 0
+    b <- parameter(0.05)
+    q <- parameter(0.3)
+    beta <- parameter(0.5)
+    mu <- parameter(0.05)
+  })
+  births <- s$terms[s$terms$term == "q * mu * I", ]
+  expect_equal(births$from, NA_character_)
+  expect_equal(births$frac, NA_character_)
+})
+
+
+test_that("a discrete split is complete when the draws add up", {
+  code <- quote({
+    update(E) <- E - n_E
+    update(I) <- I + n_EI - n_I
+    update(A) <- A + n_EA - n_A
+    update(R) <- R + n_ER + n_I + n_A
+    n_E <- Binomial(E, 1 - exp(-sigma * dt))
+    n_EI <- Binomial(n_E, p)
+    n_EA <- Binomial(n_E - n_EI, r)
+    n_ER <- n_E - n_EI - n_EA
+    n_I <- Binomial(I, 1 - exp(-gamma * dt))
+    n_A <- Binomial(A, 1 - exp(-gamma * dt))
+    initial(E) <- 10
+    initial(I) <- 0
+    initial(A) <- 0
+    initial(R) <- 0
+    p <- parameter(0.5)
+    r <- parameter(0.5)
+    sigma <- parameter(0.2)
+    gamma <- parameter(0.25)
+  })
+  f <- flodin_flows(!!code)
+  expect_equal(f$to[f$from %in% "E"], c("I", "A", "R"))
+  expect_false(anyNA(f$frac[f$from %in% "E"]))
+
+  ## without the remainder, the draws don't account for n_E
+  short <- quote({
+    update(E) <- E - n_E
+    update(I) <- I + n_EI - n_I
+    n_E <- Binomial(E, 1 - exp(-sigma * dt))
+    n_EI <- Binomial(n_E, p)
+    n_I <- Binomial(I, 1 - exp(-gamma * dt))
+    initial(E) <- 10
+    initial(I) <- 0
+    p <- parameter(0.5)
+    sigma <- parameter(0.2)
+    gamma <- parameter(0.25)
+  })
+  f <- flodin_flows(!!short)
+  expect_true(all(is.na(f$frac)))
+  expect_equal(f$to[f$from %in% "E"], NA_character_)
+  expect_equal(f$from[f$to %in% "I"], NA_character_)
+})
+
+
+test_that("the test values of a term follow the model's equations", {
+  dat <- odin_parse_model(rlang::quo({
+    deriv(S) <- -lambda * S
+    deriv(I) <- lambda * S - gamma * I
+    initial(S) <- 1
+    initial(I) <- 0
+    lambda <- beta * I / N
+    N <- S + I
+    q <- 1 - p
+    beta <- parameter(0.5)
+    gamma <- interpolate(tt, yy, "linear")
+    tt <- parameter()
+    yy <- parameter()
+    dim(tt, yy) <- 2
+    p <- parameter(0.5)
+    x <- p + q
+    deriv(Z) <- x - x * Z
+    initial(Z) <- 0
+  }), NULL, NULL)
+  value <- term_evaluator(dat, 1)
+  expect_equal(value(quote(p + q)), 1)
+  expect_equal(value(quote(x)), 1)
+  expect_equal(value(quote(lambda * N)), value(quote(beta * I)))
+  ## what can't be evaluated has a value all the same, and a different
+  ## one in the next set
+  expect_true(is.finite(value(quote(gamma))))
+  expect_false(value(quote(p)) == term_evaluator(dat, 2)(quote(p)))
+  expect_true(split_complete(c("p * gamma * I", "q * gamma * I"),
+                             "gamma * I", dat))
+  expect_false(split_complete("p * gamma * I", "gamma * I", dat))
+  expect_false(split_complete(c("p * gamma * I", "beta * gamma * I"),
+                              "gamma * I", dat))
+})

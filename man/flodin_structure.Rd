@@ -40,9 +40,10 @@ compartment for a flow between strata
 \item \code{frac}: for an added term that is part of a split, the
 fraction of the outflow from \code{from} that it is; otherwise
 \code{NA}. A split is inferred from the term being a multiple of an
-outflow (\code{p * sigma * E} of \code{sigma * E}), so an inflow in
-proportion to an outflow, such as births to infected mothers
-\code{p * mu * I} beside deaths \code{mu * I}, reads as one too
+outflow (\code{p * sigma * E} of \code{sigma * E}), and only where the
+pieces add up to the outflow. An inflow in proportion to an
+outflow that isn't part of it, such as births to infected
+mothers \code{p * mu * I} beside deaths \code{mu * I}, is an inflow
 \item \code{expanded_from}: for a term that was multiplied out, the term
 it was part of as written; otherwise \code{NA}
 }
